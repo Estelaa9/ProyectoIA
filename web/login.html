@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión · {tienda}</title>
+  <link rel="stylesheet" href="/css/estilos.css">
+</head>
+<body>
+  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+
+  <main class="auth"><div class="contenedor auth">
+    <div class="tarjeta">
+      <div class="pasos"><div class="paso hecho"></div><div class="paso"></div></div>
+      <h1>Iniciar sesión</h1>
+      <p class="sub">Paso 1 de 2 · Ingresa tu usuario y contraseña.</p>
+      <div class="mensaje" id="msg"></div>
+      <form id="form">
+        <div class="campo"><label for="usuario">Usuario</label><input id="usuario" autocomplete="username" required></div>
+        <div class="campo"><label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" required></div>
+        <button class="btn ancho" type="submit">Continuar</button>
+      </form>
+      <p class="sub" style="margin:1.25rem 0 0;text-align:center">¿No tienes cuenta? <a href="/registro">Regístrate</a></p>
+    </div>
+  </div></main>
+
+  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
+
+  <script src="/js/app.js"></script>
+  <script>
+    App.cargarSesion().then((s) => { if (s.usuario) location.replace("/"); });
+
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.submitter;
+      btn.disabled = true;
+      try {
+        await App.api("login", { method: "POST", body: {
+          usuario: document.getElementById("usuario").value,
+          password: document.getElementById("password").value,
+        }});
+        location.href = "/verificacion";
+      } catch (err) {
+        App.mensaje(document.getElementById("msg"), err.message);
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

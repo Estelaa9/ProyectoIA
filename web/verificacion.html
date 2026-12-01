@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verificación facial · {tienda}</title>
+  <link rel="stylesheet" href="/css/estilos.css">
+</head>
+<body>
+  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+
+  <main class="auth"><div class="contenedor auth">
+    <div class="tarjeta">
+      <div class="pasos"><div class="paso hecho"></div><div class="paso hecho"></div></div>
+      <h1>Verificación facial</h1>
+      <p class="sub">Paso 2 de 2 · Mira a la cámara y centra tu rostro en el óvalo.</p>
+      <div class="mensaje" id="msg"></div>
+      <div class="camara" id="camara">
+        <video playsinline muted></video>
+        <div class="guia"></div>
+        <div class="aviso">Iniciando cámara…</div>
+      </div>
+      <div class="acciones-camara">
+        <a class="btn secundario" href="/login">Volver</a>
+        <button class="btn" id="verificar" disabled>Verificar rostro</button>
+      </div>
+    </div>
+  </div></main>
+
+  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
+
+  <script src="/js/app.js"></script>
+  <script>
+    const marco = document.getElementById("camara");
+    const camara = new Camara(marco);
+    const btn = document.getElementById("verificar");
+    const msg = document.getElementById("msg");
+
+    (async () => {
+      const s = await App.cargarSesion();
+      if (s.usuario) return location.replace("/");
+      if (!s.pendiente) return location.replace("/login");
+      try {
+        await camara.iniciar();
+        btn.disabled = false;
+      } catch (err) {
+        App.mensaje(msg, err.message);
+        marco.querySelector(".aviso").textContent = "📷 Cámara no disponible";
+      }
+    })();
+
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "Verificando…";
+      msg.className = "mensaje";
+      const imagen = camara.capturar();
+      marco.classList.add("escaneando");
+      await new Promise((r) => setTimeout(r, 1800)); // animación de análisis (verificación simulada)
+      try {
+        const r = await App.api("verificar-rostro", { method: "POST", body: { imagen } });
+        marco.classList.remove("escaneando");
+        marco.classList.add("ok");
+        camara.detener();
+        const texto = `${r.usuario.genero === "femenino" ? "Bienvenida" : "Bienvenido"}, ${r.usuario.nombre}`;
+        App.mensaje(msg, `✓ Rostro verificado. ${texto}`, "ok");
+        btn.textContent = "Acceso concedido";
+        await App.saludar(r.usuario);   // saludo de voz (Web Speech API)
+        location.href = r.usuario.es_admin ? "/admin" : "/";
+      } catch (err) {
+        marco.classList.remove("escaneando");
+        App.mensaje(msg, err.message);
+        btn.disabled = false;
+        btn.textContent = "Reintentar";
+      }
+    });
+  </script>
+</body>
+</html>

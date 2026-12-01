@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administración · {tienda}</title>
+  <link rel="stylesheet" href="/css/estilos.css">
+</head>
+<body>
+  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+
+  <main><div class="contenedor">
+    <h1>Panel de administración</h1>
+    <p style="color:var(--suave);margin-top:0">Gestiona el catálogo y revisa los accesos a la tienda.</p>
+
+    <div class="estadisticas">
+      <div class="tarjeta"><div class="valor" id="e-productos">–</div><div class="rotulo">Productos</div></div>
+      <div class="tarjeta"><div class="valor" id="e-agotados">–</div><div class="rotulo">Agotados</div></div>
+      <div class="tarjeta"><div class="valor" id="e-usuarios">–</div><div class="rotulo">Usuarios registrados</div></div>
+      <div class="tarjeta"><div class="valor" id="e-fallidos">–</div><div class="rotulo">Accesos fallidos</div></div>
+    </div>
+
+    <div class="pestanas">
+      <button class="activa" data-tab="productos">Productos</button>
+      <button data-tab="accesos">Historial de accesos</button>
+      <button data-tab="usuarios">Usuarios</button>
+    </div>
+
+    <section class="panel-tab activo" id="tab-productos">
+      <div class="barra">
+        <input type="search" id="buscar" placeholder="Buscar producto…">
+        <button class="btn" id="nuevo">+ Nuevo producto</button>
+      </div>
+      <div class="tarjeta tabla-envoltura" style="padding:.5rem 1rem">
+        <table>
+          <thead><tr><th>Imagen</th><th>Nombre</th><th>Precio</th><th>Stock</th><th></th></tr></thead>
+          <tbody id="t-productos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel-tab" id="tab-accesos">
+      <div class="barra">
+        <select id="filtro-resultado">
+          <option value="">Todos los resultados</option>
+          <option value="Exitoso">Exitosos</option>
+          <option value="Fallido">Fallidos</option>
+        </select>
+        <button class="btn secundario" id="recargar-accesos">↻ Actualizar</button>
+      </div>
+      <div class="tarjeta tabla-envoltura" style="padding:.5rem 1rem">
+        <table>
+          <thead><tr><th>Usuario</th><th>Fecha</th><th>Hora</th><th>Resultado</th><th>Detalle</th></tr></thead>
+          <tbody id="t-accesos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel-tab" id="tab-usuarios">
+      <div class="tarjeta tabla-envoltura" style="padding:.5rem 1rem">
+        <table>
+          <thead><tr><th>Rostro</th><th>Nombre</th><th>Usuario</th><th>Género</th><th>Rol</th><th>Registro</th></tr></thead>
+          <tbody id="t-usuarios"></tbody>
+        </table>
+      </div>
+    </section>
+  </div></main>
+
+  <div class="modal" id="modal">
+    <form class="tarjeta" id="form-producto">
+      <h2 id="modal-titulo">Nuevo producto</h2>
+      <img class="vista-previa" id="vista" alt="">
+      <div class="campo"><label for="p-imagen">Imagen (archivo)</label><input type="file" id="p-imagen" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+      <div class="campo"><label for="p-url">…o URL de imagen</label><input type="url" id="p-url" placeholder="https://…"></div>
+      <div class="campo"><label for="p-nombre">Nombre</label><input id="p-nombre" required maxlength="80"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem">
+        <div class="campo"><label for="p-precio">Precio (€)</label><input id="p-precio" type="number" min="0" step="0.01" required></div>
+        <div class="campo"><label for="p-stock">Stock</label><input id="p-stock" type="number" min="0" step="1" required></div>
+      </div>
+      <div class="fila-botones">
+        <button type="button" class="btn secundario" id="cancelar">Cancelar</button>
+        <button type="submit" class="btn">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
+
+  <script src="/js/app.js"></script>
+  <script>
+    let productos = [], accesos = [], editando = null, imagenNueva = "";
+    const $ = (id) => document.getElementById(id);
+
+    // ---------- Pestañas ----------
+    document.querySelectorAll(".pestanas button").forEach((b) => b.addEventListener("click", () => {
+      document.querySelectorAll(".pestanas button").forEach((x) => x.classList.toggle("activa", x === b));
+      document.querySelectorAll(".panel-tab").forEach((p) => p.classList.toggle("activo", p.id === `tab-${b.dataset.tab}`));
+      if (b.dataset.tab === "accesos") cargarAccesos();
+    }));
+
+    // ---------- Productos ----------
+    async function cargarProductos() {
+      productos = await App.api("productos");
+      $("e-productos").textContent = productos.length;
+      $("e-agotados").textContent = productos.filter((p) => p.stock <= 0).length;
+      pintarProductos();
+    }
+
+    function pintarProductos() {
+      const q = $("buscar").value.trim().toLowerCase();
+      const lista = productos.filter((p) => p.nombre.toLowerCase().includes(q));
+      $("t-productos").innerHTML = lista.length ? lista.map((p) => `
+        <tr>
+          <td><img class="mini" src="${App.esc(App.imagenProducto(p))}" alt=""></td>
+          <td><b>${App.esc(p.nombre)}</b></td>
+          <td>${App.dinero(p.precio)}</td>
+          <td><span class="etiqueta ${p.stock <= 0 ? "fallo" : p.stock <= 5 ? "neutra" : "exito"}">${p.stock}</span></td>
+          <td><div class="acciones" style="justify-content:flex-end">
+            <button class="btn secundario chico" data-editar="${p.id}">Editar</button>
+            <button class="btn peligro chico" data-borrar="${p.id}">Eliminar</button>
+          </div></td>
+        </tr>`).join("") : '<tr><td colspan="5" class="vacio">Sin productos.</td></tr>';
+    }
+
+    function abrirModal(p = null) {
+      editando = p;
+      imagenNueva = "";
+      $("form-producto").reset();
+      $("modal-titulo").textContent = p ? "Editar producto" : "Nuevo producto";
+      $("vista").src = App.imagenProducto(p || {});
+      if (p) {
+        $("p-nombre").value = p.nombre;
+        $("p-precio").value = p.precio;
+        $("p-stock").value = p.stock;
+      }
+      $("modal").classList.add("abierto");
+      $("p-nombre").focus();
+    }
+    const cerrarModal = () => $("modal").classList.remove("abierto");
+
+    $("p-imagen").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { App.toast("La imagen supera 5 MB.", "error"); e.target.value = ""; return; }
+      const r = new FileReader();
+      r.onload = () => { imagenNueva = r.result; $("vista").src = imagenNueva; $("p-url").value = ""; };
+      r.readAsDataURL(f);
+    });
+    $("p-url").addEventListener("input", (e) => {
+      if (e.target.value) { imagenNueva = e.target.value; $("vista").src = imagenNueva; }
+    });
+
+    $("form-producto").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {
+        nombre: $("p-nombre").value, precio: $("p-precio").value,
+        stock: $("p-stock").value, imagen: imagenNueva,
+      };
+      try {
+        if (editando) await App.api(`admin/productos/${editando.id}`, { method: "PUT", body });
+        else await App.api("admin/productos", { method: "POST", body });
+        cerrarModal();
+        App.toast(editando ? "Producto actualizado ✓" : "Producto creado ✓");
+        cargarProductos();
+      } catch (err) { App.toast(err.message, "error"); }
+    });
+
+    $("t-productos").addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-editar]");
+      const bo = e.target.closest("[data-borrar]");
+      if (ed) abrirModal(productos.find((p) => p.id === +ed.dataset.editar));
+      if (bo) {
+        const p = productos.find((x) => x.id === +bo.dataset.borrar);
+        if (!confirm(`¿Eliminar «${p.nombre}»?`)) return;
+        try { await App.api(`admin/productos/${p.id}`, { method: "DELETE" }); App.toast("Producto eliminado"); cargarProductos(); }
+        catch (err) { App.toast(err.message, "error"); }
+      }
+    });
+
+    $("nuevo").addEventListener("click", () => abrirModal());
+    $("cancelar").addEventListener("click", cerrarModal);
+    $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") cerrarModal(); });
+    $("buscar").addEventListener("input", pintarProductos);
+
+    // ---------- Accesos ----------
+    async function cargarAccesos() {
+      accesos = await App.api("admin/accesos");
+      $("e-fallidos").textContent = accesos.filter((a) => a.resultado === "Fallido").length;
+      pintarAccesos();
+    }
+    function pintarAccesos() {
+      const f = $("filtro-resultado").value;
+      const lista = accesos.filter((a) => !f || a.resultado === f);
+      $("t-accesos").innerHTML = lista.length ? lista.map((a) => `
+        <tr>
+          <td><b>${App.esc(a.usuario)}</b></td>
+          <td>${App.esc(a.fecha.split("-").reverse().join("/"))}</td>
+          <td>${App.esc(a.hora)}</td>
+          <td><span class="etiqueta ${a.resultado === "Exitoso" ? "exito" : "fallo"}">${App.esc(a.resultado)}</span></td>
+          <td style="color:var(--suave)">${App.esc(a.detalle || "")}</td>
+        </tr>`).join("") : '<tr><td colspan="5" class="vacio">Sin registros.</td></tr>';
+    }
+    $("filtro-resultado").addEventListener("change", pintarAccesos);
+    $("recargar-accesos").addEventListener("click", cargarAccesos);
+
+    // ---------- Usuarios ----------
+    async function cargarUsuarios() {
+      const us = await App.api("admin/usuarios");
+      $("e-usuarios").textContent = us.length;
+      $("t-usuarios").innerHTML = us.map((u) => `
+        <tr>
+          <td>${u.tiene_rostro ? `<img class="rostro" src="/api/admin/rostro/${u.id}" alt="">` : '<span style="color:var(--suave)">—</span>'}</td>
+          <td><b>${App.esc(u.nombre)}</b></td>
+          <td>${App.esc(u.usuario)}</td>
+          <td>${u.genero === "femenino" ? "Femenino" : "Masculino"}</td>
+          <td><span class="etiqueta ${u.es_admin ? "neutra" : "exito"}">${u.es_admin ? "Administrador" : "Cliente"}</span></td>
+          <td>${App.esc(new Date(u.creado).toLocaleString("es-ES"))}</td>
+        </tr>`).join("");
+    }
+
+    (async () => {
+      const s = await App.cargarSesion();
+      if (!App.requiere(s.usuario?.es_admin, s.usuario ? "/" : "/login")) return;
+      await Promise.all([cargarProductos(), cargarAccesos(), cargarUsuarios()]);
+    })();
+  </script>
+</body>
+</html>

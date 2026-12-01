@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carrito · {tienda}</title>
+  <link rel="stylesheet" href="/css/estilos.css">
+</head>
+<body>
+  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+
+  <main><div class="contenedor">
+    <h1>Tu carrito</h1>
+    <div class="rejilla-carrito">
+      <div class="tarjeta" id="lineas"></div>
+      <aside class="tarjeta resumen">
+        <h3>Resumen</h3>
+        <div class="fila"><span>Artículos</span><span id="articulos">0</span></div>
+        <div class="fila"><span>Envío</span><span>Gratis</span></div>
+        <div class="fila total"><span>Total</span><span id="total">0</span></div>
+        <button class="btn ancho" id="pagar" disabled>Finalizar compra</button>
+      </aside>
+    </div>
+  </div></main>
+
+  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
+
+  <script src="/js/app.js"></script>
+  <script>
+    function pintar(c) {
+      const lineas = document.getElementById("lineas");
+      const n = c.items.reduce((a, i) => a + i.cantidad, 0);
+      document.getElementById("articulos").textContent = n;
+      document.getElementById("total").textContent = App.dinero(c.total);
+      document.getElementById("pagar").disabled = !c.items.length;
+      App.actualizarContador(n);
+      if (!c.items.length) {
+        lineas.innerHTML = '<div class="vacio">Tu carrito está vacío.<br><br><a class="btn" href="/">Ver catálogo</a></div>';
+        return;
+      }
+      lineas.innerHTML = c.items.map((i) => `
+        <div class="linea">
+          <img src="${App.esc(App.imagenProducto(i))}" alt="">
+          <div>
+            <b>${App.esc(i.nombre)}</b>
+            <div class="stock" style="color:var(--suave)">${App.dinero(i.precio)} c/u · ${i.stock} disponibles</div>
+          </div>
+          <div class="cantidad">
+            <button data-id="${i.id}" data-cant="${i.cantidad - 1}" aria-label="Quitar uno">−</button>
+            <span>${i.cantidad}</span>
+            <button data-id="${i.id}" data-cant="${i.cantidad + 1}" aria-label="Añadir uno">+</button>
+          </div>
+          <div style="text-align:right">
+            <b>${App.dinero(i.subtotal)}</b><br>
+            <button class="btn peligro chico" data-id="${i.id}" data-cant="0" style="margin-top:.3rem">Eliminar</button>
+          </div>
+        </div>`).join("");
+    }
+
+    document.getElementById("lineas").addEventListener("click", async (e) => {
+      const b = e.target.closest("button[data-id]");
+      if (!b) return;
+      try {
+        pintar(await App.api("carrito", { method: "POST",
+          body: { producto_id: +b.dataset.id, cantidad: +b.dataset.cant, modo: "fijar" } }));
+      } catch (err) { App.toast(err.message, "error"); }
+    });
+
+    document.getElementById("pagar").addEventListener("click", async () => {
+      try {
+        const r = await App.api("checkout", { method: "POST" });
+        App.toast(`¡Compra realizada! Total: ${App.dinero(r.total)}`);
+        pintar(await App.api("carrito"));
+      } catch (err) { App.toast(err.message, "error"); }
+    });
+
+    (async () => {
+      const s = await App.cargarSesion();
+      if (!App.requiere(s.usuario, "/login")) return;
+      pintar(await App.api("carrito"));
+    })();
+  </script>
+</body>
+</html>

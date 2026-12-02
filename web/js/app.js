@@ -58,6 +58,8 @@ const App = {
       check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
       cruz: '<path d="M6 6l12 12M18 6 6 18"/>',
       menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+      camion: '<path d="M3 6.5h11v9.5H3z"/><path d="M14 10h3.8l3.2 3.3V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
+      recibo: '<path d="M6 3.5h12v17l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3v-17Z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/>',
     };
     return `<svg class="icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trazos[nombre] || ""}</svg>`;
   },

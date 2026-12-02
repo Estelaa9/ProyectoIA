@@ -14,6 +14,8 @@
       <p class="rotulo-menu">Módulos</p>
       <nav class="menu-lateral" aria-label="Módulos">
         <button data-modulo="productos"><i data-icono="caja"></i> Productos</button>
+        <button data-modulo="ventas"><i data-icono="recibo"></i> Ventas</button>
+        <button data-modulo="proveedores"><i data-icono="camion"></i> Proveedores</button>
         <button data-modulo="usuarios"><i data-icono="usuarios"></i> Usuarios</button>
         <button data-modulo="accesos"><i data-icono="historial"></i> Historial de accesos</button>
       </nav>
@@ -58,8 +60,53 @@
         <div class="catalogo" id="vista-catalogo"></div>
         <div class="tarjeta tabla-envoltura" id="vista-tabla" hidden>
           <table>
-            <thead><tr><th>Imagen</th><th>Producto</th><th class="num">Precio</th><th class="num">Stock</th><th class="num">Mínimo</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Imagen</th><th>Producto</th><th>Proveedor</th><th class="num">Precio</th><th class="num">Stock</th><th class="num">Mínimo</th><th>Estado</th><th></th></tr></thead>
             <tbody id="t-productos"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===================== VENTAS ===================== -->
+      <section class="modulo" id="mod-ventas">
+        <div class="encabezado-modulo">
+          <div><span class="antetitulo">Salidas de inventario</span><h1>Ventas</h1><p>Al registrar una venta, el stock de cada producto se descuenta automáticamente.</p></div>
+          <button class="btn accion" id="nueva-venta"><i data-icono="mas"></i> Nueva venta</button>
+        </div>
+        <div class="estadisticas">
+          <div class="tarjeta estadistica"><div><div class="valor" id="v-hoy">–</div><div class="rotulo" id="v-hoy-n">Ventas de hoy</div></div><i data-icono="recibo"></i></div>
+          <div class="tarjeta estadistica destacada"><div><div class="valor" id="v-mes">–</div><div class="rotulo" id="v-mes-n">Ventas del mes</div></div><i data-icono="moneda"></i></div>
+          <div class="tarjeta estadistica"><div><div class="valor" id="v-unidades">–</div><div class="rotulo">Unidades vendidas (mes)</div></div><i data-icono="caja"></i></div>
+          <div class="tarjeta estadistica"><div><div class="valor chico" id="v-top">–</div><div class="rotulo">Más vendido (mes)</div></div><i data-icono="grafico"></i></div>
+        </div>
+        <div class="barra">
+          <label class="buscador"><i data-icono="buscar"></i><input type="search" id="buscar-venta" placeholder="Buscar por N° o cliente…" aria-label="Buscar venta"></label>
+        </div>
+        <div class="tarjeta tabla-envoltura">
+          <table>
+            <thead><tr><th>N°</th><th>Fecha</th><th>Hora</th><th>Cliente</th><th class="num">Artículos</th><th class="num">Total</th><th>Registrada por</th><th></th></tr></thead>
+            <tbody id="t-ventas"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===================== PROVEEDORES ===================== -->
+      <section class="modulo" id="mod-proveedores">
+        <div class="encabezado-modulo">
+          <div><span class="antetitulo">Abastecimiento</span><h1>Proveedores</h1><p>Empresas que abastecen los productos del inventario.</p></div>
+          <button class="btn" id="nuevo-proveedor"><i data-icono="mas"></i> Nuevo proveedor</button>
+        </div>
+        <div class="estadisticas">
+          <div class="tarjeta estadistica"><div><div class="valor" id="pv-total">–</div><div class="rotulo">Proveedores</div></div><i data-icono="camion"></i></div>
+          <div class="tarjeta estadistica"><div><div class="valor" id="pv-asociados">–</div><div class="rotulo">Productos con proveedor</div></div><i data-icono="caja"></i></div>
+          <div class="tarjeta estadistica" id="tarjeta-sin-proveedor"><div><div class="valor" id="pv-sin">–</div><div class="rotulo">Productos sin proveedor</div></div><i data-icono="alerta"></i></div>
+        </div>
+        <div class="barra">
+          <label class="buscador"><i data-icono="buscar"></i><input type="search" id="buscar-proveedor" placeholder="Buscar proveedor o RUC…" aria-label="Buscar proveedor"></label>
+        </div>
+        <div class="tarjeta tabla-envoltura">
+          <table>
+            <thead><tr><th>Proveedor</th><th>RUC</th><th>Teléfono</th><th>Correo</th><th class="num">Productos</th><th></th></tr></thead>
+            <tbody id="t-proveedores"></tbody>
           </table>
         </div>
       </section>
@@ -118,6 +165,7 @@
       <div class="campo"><label for="p-imagen">Imagen (archivo)</label><input type="file" id="p-imagen" accept="image/png,image/jpeg,image/webp,image/gif"></div>
       <div class="campo"><label for="p-url">…o ruta / URL de imagen</label><input type="text" id="p-url" placeholder="/Imagenes/camiseta.jpg  o  https://…"></div>
       <div class="campo"><label for="p-nombre">Nombre</label><input id="p-nombre" required maxlength="80"></div>
+      <div class="campo"><label for="p-proveedor">Proveedor</label><select id="p-proveedor"><option value="">Sin proveedor</option></select></div>
       <div class="fila-3">
         <div class="campo"><label for="p-precio">Precio (S/)</label><input id="p-precio" type="number" min="0" step="0.01" required></div>
         <div class="campo"><label for="p-stock">Stock</label><input id="p-stock" type="number" min="0" step="1" required></div>
@@ -128,6 +176,66 @@
         <button type="submit" class="btn">Guardar</button>
       </div>
     </form>
+  </div>
+
+  <!-- Modal: proveedor -->
+  <div class="modal" id="modal-proveedor">
+    <form class="tarjeta" id="form-proveedor">
+      <h2 id="modal-proveedor-titulo">Nuevo proveedor</h2>
+      <div class="campo"><label for="pv-nombre">Razón social / nombre</label><input id="pv-nombre" required maxlength="80"></div>
+      <div class="fila-2">
+        <div class="campo"><label for="pv-ruc">RUC</label><input id="pv-ruc" inputmode="numeric" pattern="\d{11}" maxlength="11" title="11 dígitos" placeholder="20123456789"></div>
+        <div class="campo"><label for="pv-telefono">Teléfono</label><input id="pv-telefono" type="tel" maxlength="20" placeholder="987 654 321"></div>
+      </div>
+      <div class="campo"><label for="pv-email">Correo</label><input id="pv-email" type="email" maxlength="80" placeholder="ventas@proveedor.pe"></div>
+      <div class="campo"><label for="pv-direccion">Dirección</label><input id="pv-direccion" maxlength="120"></div>
+      <div class="fila-botones">
+        <button type="button" class="btn secundario" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal: nueva venta -->
+  <div class="modal" id="modal-venta">
+    <form class="tarjeta ancha" id="form-venta" novalidate>
+      <h2>Nueva venta</h2>
+      <div class="mensaje" id="msg-venta" role="alert"></div>
+      <div class="campo"><label for="v-cliente">Cliente (opcional)</label><input id="v-cliente" maxlength="80" placeholder="Nombre o DNI del cliente"></div>
+      <div class="agregar-linea">
+        <div class="campo"><label for="v-producto">Producto</label><select id="v-producto"></select></div>
+        <div class="campo"><label for="v-cantidad">Cantidad</label><input id="v-cantidad" type="number" min="1" step="1" value="1"></div>
+        <button type="button" class="btn secundario" id="v-agregar"><i data-icono="mas"></i> Agregar</button>
+      </div>
+      <div class="lineas-venta">
+        <table>
+          <thead><tr><th>Producto</th><th class="num">Precio</th><th class="num">Cantidad</th><th class="num">Subtotal</th><th></th></tr></thead>
+          <tbody id="t-lineas"></tbody>
+        </table>
+      </div>
+      <div class="total-venta"><span>Total</span><b id="v-total">S/ 0.00</b></div>
+      <div class="fila-botones">
+        <button type="button" class="btn secundario" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn accion" id="registrar-venta" disabled>Registrar venta</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal: detalle de venta -->
+  <div class="modal" id="modal-detalle">
+    <div class="tarjeta">
+      <span class="antetitulo">Detalle de venta</span>
+      <h2 id="d-titulo">Venta</h2>
+      <p class="sub" id="d-meta"></p>
+      <div class="lineas-venta">
+        <table>
+          <thead><tr><th>Producto</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Subtotal</th></tr></thead>
+          <tbody id="d-items"></tbody>
+        </table>
+      </div>
+      <div class="total-venta"><span>Total</span><b id="d-total"></b></div>
+      <div class="fila-botones"><button type="button" class="btn secundario" data-cerrar>Cerrar</button></div>
+    </div>
   </div>
 
   <!-- Modal: nuevo usuario / registrar rostro -->
@@ -171,7 +279,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const fecha = (iso) => iso.split("-").reverse().join("/");
-    let productos = [], usuarios = [], accesos = [];
+    let productos = [], usuarios = [], accesos = [], proveedores = [], ventas = [];
     let filtroCat = "Todas";
     let vista = localStorage.getItem("vista-productos") || "catalogo";
     const cargados = {};
@@ -179,8 +287,8 @@
     document.querySelectorAll("i[data-icono]").forEach((i) => (i.outerHTML = App.icono(i.dataset.icono)));
 
     // ---------------------------------------------------------------- Navegación
-    const MODULOS = { productos: "Productos", usuarios: "Usuarios", accesos: "Historial de accesos" };
-    const CARGAS = { productos: cargarProductos, usuarios: cargarUsuarios, accesos: cargarAccesos };
+    const MODULOS = { productos: "Productos", ventas: "Ventas", proveedores: "Proveedores", usuarios: "Usuarios", accesos: "Historial de accesos" };
+    const CARGAS = { productos: cargarProductos, ventas: cargarVentas, proveedores: cargarProveedores, usuarios: cargarUsuarios, accesos: cargarAccesos };
 
     function abrirModulo(nombre) {
       if (!MODULOS[nombre]) nombre = "productos";
@@ -262,6 +370,7 @@
             <div class="producto-info">
               <span class="producto-categoria">${App.esc(App.categoria(p))}</span>
               <h3>${App.esc(p.nombre)}</h3>
+              ${p.proveedor ? `<span class="producto-proveedor">${App.icono("camion")} ${App.esc(p.proveedor)}</span>` : ""}
               <div class="producto-fila"><span class="precio">${App.dinero(p.precio)}</span><span class="stock-texto">${stockTexto(p)}</span></div>
             </div>
           </article>`;
@@ -273,6 +382,7 @@
           <tr>
             <td><img class="mini" src="${App.esc(App.imagenProducto(p))}" alt=""></td>
             <td><b>${App.esc(p.nombre)}</b><div class="producto-categoria">${App.esc(App.categoria(p))}</div></td>
+            <td class="texto-2">${App.esc(p.proveedor || "—")}</td>
             <td class="num">${App.dinero(p.precio)}</td>
             <td class="num">${p.stock}</td>
             <td class="num">${p.stock_minimo}</td>
@@ -282,7 +392,7 @@
               <button class="btn peligro chico" data-borrar="${p.id}">Eliminar</button>
             </div></td>
           </tr>`;
-      }).join("") : '<tr><td colspan="7" class="vacio">No se encontraron productos.</td></tr>';
+      }).join("") : '<tr><td colspan="8" class="vacio">No se encontraron productos.</td></tr>';
     }
 
     function cambiarVista(v) {
@@ -306,7 +416,17 @@
     $("buscar-producto").addEventListener("input", pintarProductos);
 
     let editando = null, imagenNueva = "";
-    function abrirProducto(p = null) {
+    async function asegurarProveedores() {
+      if (!cargados.listaProveedores) {
+        proveedores = await App.api("admin/proveedores");
+        cargados.listaProveedores = true;
+      }
+    }
+
+    async function abrirProducto(p = null) {
+      try { await asegurarProveedores(); } catch (err) { return App.toast(err.message, "error"); }
+      $("p-proveedor").innerHTML = '<option value="">Sin proveedor</option>' +
+        proveedores.map((v) => `<option value="${v.id}">${App.esc(v.nombre)}</option>`).join("");
       editando = p;
       imagenNueva = "";
       $("form-producto").reset();
@@ -317,6 +437,7 @@
         $("p-precio").value = p.precio;
         $("p-stock").value = p.stock;
         $("p-minimo").value = p.stock_minimo;
+        $("p-proveedor").value = p.proveedor_id ?? "";
       }
       abrirModal("modal-producto");
       $("p-nombre").focus();
@@ -337,7 +458,7 @@
       e.preventDefault();
       const body = {
         nombre: $("p-nombre").value, precio: $("p-precio").value, stock: $("p-stock").value,
-        stock_minimo: $("p-minimo").value, imagen: imagenNueva,
+        stock_minimo: $("p-minimo").value, imagen: imagenNueva, proveedor_id: $("p-proveedor").value || null,
       };
       try {
         if (editando) await App.api(`admin/productos/${editando.id}`, { method: "PUT", body });
@@ -356,6 +477,216 @@
         if (!confirm(`¿Eliminar «${p.nombre}»?`)) return;
         try { await App.api(`admin/productos/${p.id}`, { method: "DELETE" }); App.toast("Producto eliminado"); cargarProductos(); }
         catch (err) { App.toast(err.message, "error"); }
+      }
+    });
+
+    // ---------------------------------------------------------------- Ventas
+    const numeroVenta = (id) => `V-${String(id).padStart(5, "0")}`;
+    const fechaHora = (iso) => { const [f, h] = iso.split("T"); return [fecha(f), h.slice(0, 5)]; };
+    let lineas = [];
+
+    async function cargarVentas() {
+      const r = await App.api("admin/ventas");
+      ventas = r.ventas;
+      const z = r.resumen;
+      $("v-hoy").textContent = App.dinero(z.hoy_total);
+      $("v-hoy-n").textContent = `Hoy · ${z.hoy_ventas} venta${z.hoy_ventas === 1 ? "" : "s"}`;
+      $("v-mes").textContent = App.dinero(z.mes_total);
+      $("v-mes-n").textContent = `Este mes · ${z.mes_ventas} venta${z.mes_ventas === 1 ? "" : "s"}`;
+      $("v-unidades").textContent = z.mes_unidades;
+      $("v-top").textContent = z.mas_vendido ? `${z.mas_vendido.nombre} (${z.mas_vendido.unidades})` : "—";
+      pintarVentas();
+    }
+
+    function pintarVentas() {
+      const q = $("buscar-venta").value.trim().toLowerCase();
+      const lista = ventas.filter((v) => numeroVenta(v.id).toLowerCase().includes(q) || (v.cliente || "").toLowerCase().includes(q));
+      $("t-ventas").innerHTML = lista.length ? lista.map((v) => {
+        const [f, h] = fechaHora(v.fecha);
+        return `
+          <tr>
+            <td><b>${numeroVenta(v.id)}</b></td>
+            <td>${f}</td>
+            <td>${h}</td>
+            <td>${App.esc(v.cliente || "—")}</td>
+            <td class="num">${v.articulos}</td>
+            <td class="num"><b>${App.dinero(v.total)}</b></td>
+            <td class="texto-2">@${App.esc(v.usuario)}</td>
+            <td><div class="acciones"><button class="btn secundario chico" data-venta="${v.id}">Ver detalle</button></div></td>
+          </tr>`;
+      }).join("") : `<tr><td colspan="8" class="vacio">${ventas.length ? "No se encontraron ventas." : "Aún no hay ventas registradas."}</td></tr>`;
+    }
+    $("buscar-venta").addEventListener("input", pintarVentas);
+
+    $("t-ventas").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-venta]");
+      if (!b) return;
+      try {
+        const v = await App.api(`admin/ventas/${b.dataset.venta}`);
+        const [f, h] = fechaHora(v.fecha);
+        $("d-titulo").textContent = `Venta ${numeroVenta(v.id)}`;
+        $("d-meta").textContent = `${f} · ${h} · Cliente: ${v.cliente || "—"} · Registrada por @${v.usuario}`;
+        $("d-items").innerHTML = v.items.map((i) => `
+          <tr><td>${App.esc(i.nombre)}</td><td class="num">${App.dinero(i.precio)}</td>
+          <td class="num">${i.cantidad}</td><td class="num">${App.dinero(i.subtotal)}</td></tr>`).join("");
+        $("d-total").textContent = App.dinero(v.total);
+        abrirModal("modal-detalle");
+      } catch (err) { App.toast(err.message, "error"); }
+    });
+
+    async function abrirVenta() {
+      try { productos = await App.api("productos"); } catch (err) { return App.toast(err.message, "error"); }
+      lineas = [];
+      $("form-venta").reset();
+      $("msg-venta").className = "mensaje";
+      pintarSelectorVenta();
+      pintarLineas();
+      abrirModal("modal-venta");
+      $("v-producto").focus();
+    }
+    $("nueva-venta").addEventListener("click", abrirVenta);
+
+    function pintarSelectorVenta() {
+      const disponibles = productos.filter((p) => p.stock > 0);
+      $("v-producto").innerHTML = disponibles.length
+        ? disponibles.map((p) => `<option value="${p.id}">${App.esc(p.nombre)} — ${App.dinero(p.precio)} (stock ${p.stock})</option>`).join("")
+        : '<option value="">No hay productos con stock</option>';
+      $("v-agregar").disabled = !disponibles.length;
+    }
+
+    function pintarLineas() {
+      $("t-lineas").innerHTML = lineas.length ? lineas.map((l, i) => `
+        <tr>
+          <td><b>${App.esc(l.nombre)}</b><div class="texto-2" style="font-size:.78rem">Disponible: ${l.stock}</div></td>
+          <td class="num">${App.dinero(l.precio)}</td>
+          <td class="num"><input type="number" class="cantidad-linea" data-linea="${i}" min="1" max="${l.stock}" step="1" value="${l.cantidad}" aria-label="Cantidad de ${App.esc(l.nombre)}"></td>
+          <td class="num"><b>${App.dinero(l.precio * l.cantidad)}</b></td>
+          <td><button type="button" class="icono-btn peligro" data-quitar="${i}" aria-label="Quitar ${App.esc(l.nombre)}" title="Quitar">${App.icono("basura")}</button></td>
+        </tr>`).join("") : '<tr><td colspan="5" class="vacio" style="padding:1.5rem">Agrega productos a la venta.</td></tr>';
+      const total = lineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
+      $("v-total").textContent = App.dinero(total);
+      $("registrar-venta").disabled = !lineas.length;
+    }
+
+    $("v-agregar").addEventListener("click", () => {
+      const p = productos.find((x) => x.id === +$("v-producto").value);
+      const cant = Math.floor(+$("v-cantidad").value);
+      const msg = $("msg-venta");
+      if (!p) return;
+      if (!(cant > 0)) return App.mensaje(msg, "La cantidad debe ser mayor que cero.");
+      const linea = lineas.find((l) => l.producto_id === p.id);
+      const nueva = (linea ? linea.cantidad : 0) + cant;
+      if (nueva > p.stock) return App.mensaje(msg, `Solo hay ${p.stock} unidades de «${p.nombre}».`);
+      msg.className = "mensaje";
+      if (linea) linea.cantidad = nueva;
+      else lineas.push({ producto_id: p.id, nombre: p.nombre, precio: p.precio, stock: p.stock, cantidad: cant });
+      $("v-cantidad").value = 1;
+      pintarLineas();
+    });
+
+    $("t-lineas").addEventListener("change", (e) => {
+      const c = e.target.closest("[data-linea]");
+      if (!c) return;
+      const l = lineas[+c.dataset.linea];
+      l.cantidad = Math.min(l.stock, Math.max(1, Math.floor(+c.value) || 1));
+      pintarLineas();
+    });
+    $("t-lineas").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-quitar]");
+      if (!b) return;
+      lineas.splice(+b.dataset.quitar, 1);
+      pintarLineas();
+    });
+
+    $("form-venta").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!lineas.length) return;
+      const btn = $("registrar-venta");
+      btn.disabled = true;
+      try {
+        const r = await App.api("admin/ventas", { method: "POST", body: {
+          cliente: $("v-cliente").value,
+          items: lineas.map((l) => ({ producto_id: l.producto_id, cantidad: l.cantidad })),
+        }});
+        cerrarModal("modal-venta");
+        App.toast(`Venta ${numeroVenta(r.id)} registrada · ${App.dinero(r.total)} ✓`);
+        cargarVentas();
+        if (cargados.productos) cargarProductos();
+      } catch (err) {
+        App.mensaje($("msg-venta"), err.message);
+        btn.disabled = false;
+      }
+    });
+
+    // ---------------------------------------------------------------- Proveedores
+    let editandoProveedor = null;
+
+    async function cargarProveedores() {
+      const [lista, prods] = await Promise.all([App.api("admin/proveedores"), App.api("productos")]);
+      proveedores = lista;
+      cargados.listaProveedores = true;
+      const asociados = prods.filter((p) => p.proveedor_id).length;
+      $("pv-total").textContent = proveedores.length;
+      $("pv-asociados").textContent = asociados;
+      $("pv-sin").textContent = prods.length - asociados;
+      $("tarjeta-sin-proveedor").classList.toggle("alerta", prods.length - asociados > 0);
+      pintarProveedores();
+    }
+
+    function pintarProveedores() {
+      const q = $("buscar-proveedor").value.trim().toLowerCase();
+      const lista = proveedores.filter((v) => v.nombre.toLowerCase().includes(q) || (v.ruc || "").includes(q));
+      $("t-proveedores").innerHTML = lista.length ? lista.map((v) => `
+        <tr>
+          <td><b>${App.esc(v.nombre)}</b>${v.direccion ? `<div class="texto-2" style="font-size:.8rem">${App.esc(v.direccion)}</div>` : ""}</td>
+          <td>${App.esc(v.ruc || "—")}</td>
+          <td>${App.esc(v.telefono || "—")}</td>
+          <td>${v.email ? `<a href="mailto:${App.esc(v.email)}">${App.esc(v.email)}</a>` : "—"}</td>
+          <td class="num">${v.productos}</td>
+          <td><div class="acciones">
+            <button class="btn secundario chico" data-editar-prov="${v.id}">Editar</button>
+            <button class="btn peligro chico" data-borrar-prov="${v.id}">Eliminar</button>
+          </div></td>
+        </tr>`).join("") : `<tr><td colspan="6" class="vacio">${proveedores.length ? "No se encontraron proveedores." : "Aún no hay proveedores registrados."}</td></tr>`;
+    }
+    $("buscar-proveedor").addEventListener("input", pintarProveedores);
+
+    function abrirProveedor(v = null) {
+      editandoProveedor = v;
+      $("form-proveedor").reset();
+      $("modal-proveedor-titulo").textContent = v ? "Editar proveedor" : "Nuevo proveedor";
+      if (v) for (const k of ["nombre", "ruc", "telefono", "email", "direccion"]) $(`pv-${k}`).value = v[k] || "";
+      abrirModal("modal-proveedor");
+      $("pv-nombre").focus();
+    }
+    $("nuevo-proveedor").addEventListener("click", () => abrirProveedor());
+
+    $("form-proveedor").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {};
+      for (const k of ["nombre", "ruc", "telefono", "email", "direccion"]) body[k] = $(`pv-${k}`).value;
+      try {
+        if (editandoProveedor) await App.api(`admin/proveedores/${editandoProveedor.id}`, { method: "PUT", body });
+        else await App.api("admin/proveedores", { method: "POST", body });
+        cerrarModal("modal-proveedor");
+        App.toast(editandoProveedor ? "Proveedor actualizado ✓" : "Proveedor registrado ✓");
+        cargarProveedores();
+        if (cargados.productos) cargarProductos();
+      } catch (err) { App.toast(err.message, "error"); }
+    });
+
+    $("t-proveedores").addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-editar-prov]");
+      const bo = e.target.closest("[data-borrar-prov]");
+      if (ed) abrirProveedor(proveedores.find((v) => v.id === +ed.dataset.editarProv));
+      if (bo) {
+        const v = proveedores.find((x) => x.id === +bo.dataset.borrarProv);
+        if (!confirm(`¿Eliminar el proveedor «${v.nombre}»?`)) return;
+        try {
+          await App.api(`admin/proveedores/${v.id}`, { method: "DELETE" });
+          App.toast("Proveedor eliminado");
+          cargarProveedores();
+        } catch (err) { App.toast(err.message, "error"); }
       }
     });
 

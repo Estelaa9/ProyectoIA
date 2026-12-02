@@ -167,6 +167,31 @@ def init_db():
                 clave TEXT PRIMARY KEY,
                 valor TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS proveedores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL,
+                ruc TEXT,
+                telefono TEXT,
+                email TEXT,
+                direccion TEXT,
+                creado TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ventas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL,             -- fecha y hora ISO
+                cliente TEXT,
+                usuario TEXT NOT NULL,           -- quién registró la venta
+                total REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS venta_detalle (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                venta_id INTEGER NOT NULL REFERENCES ventas(id),
+                producto_id INTEGER,             -- puede quedar huérfano si se elimina el producto
+                nombre TEXT NOT NULL,            -- nombre del producto al momento de la venta
+                precio REAL NOT NULL,
+                cantidad INTEGER NOT NULL,
+                subtotal REAL NOT NULL
+            );
             """
         )
         # Columnas nuevas (bases de datos creadas con versiones anteriores).
@@ -176,6 +201,7 @@ def init_db():
         ])
         _agregar_columnas(con, "productos", [
             ("stock_minimo", f"INTEGER NOT NULL DEFAULT {STOCK_MINIMO_POR_DEFECTO}"),
+            ("proveedor_id", "INTEGER REFERENCES proveedores(id)"),
         ])
         _agregar_columnas(con, "accesos", [
             ("similitud", "REAL"),           # % de similitud (solo intentos faciales)
@@ -451,6 +477,13 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", r"admin/productos$", self.api_admin_crear),
             ("PUT", r"admin/productos/(\d+)$", self.api_admin_editar),
             ("DELETE", r"admin/productos/(\d+)$", self.api_admin_borrar),
+            ("GET", r"admin/proveedores$", self.api_proveedores),
+            ("POST", r"admin/proveedores$", self.api_proveedor_crear),
+            ("PUT", r"admin/proveedores/(\d+)$", self.api_proveedor_editar),
+            ("DELETE", r"admin/proveedores/(\d+)$", self.api_proveedor_borrar),
+            ("GET", r"admin/ventas$", self.api_ventas),
+            ("GET", r"admin/ventas/(\d+)$", self.api_venta_detalle),
+            ("POST", r"admin/ventas$", self.api_venta_crear),
             ("GET", r"admin/accesos$", self.api_admin_accesos),
             ("GET", r"admin/usuarios$", self.api_admin_usuarios),
             ("POST", r"admin/usuarios$", self.api_admin_crear_usuario),
@@ -594,7 +627,9 @@ class Handler(BaseHTTPRequestHandler):
     def api_productos(self):
         self.requiere_login()
         with db() as con:
-            filas = con.execute("SELECT * FROM productos ORDER BY id").fetchall()
+            filas = con.execute(
+                "SELECT p.*, v.nombre AS proveedor FROM productos p "
+                "LEFT JOIN proveedores v ON v.id = p.proveedor_id ORDER BY p.id").fetchall()
         self.enviar(200, [dict(f) for f in filas])
 
     def _validar_producto(self, d):
@@ -619,27 +654,34 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "No existe esa imagen en la carpeta web/Imagenes.")
         elif imagen and not re.match(r"^(https?://|/uploads/|data:image/svg)", imagen):
             raise ApiError(400, "La imagen debe ser /Imagenes/archivo.jpg o una URL http:// o https://")
-        return nombre, precio, stock, minimo, imagen
+        proveedor = d.get("proveedor_id") or None
+        if proveedor is not None:
+            try:
+                proveedor = int(proveedor)
+            except (TypeError, ValueError):
+                raise ApiError(400, "Proveedor inválido.")
+            with db() as con:
+                if not con.execute("SELECT 1 FROM proveedores WHERE id=?", (proveedor,)).fetchone():
+                    raise ApiError(400, "El proveedor seleccionado no existe.")
+        return nombre, precio, stock, minimo, imagen, proveedor
 
     def api_admin_crear(self):
         self.requiere_login()
         datos = self._validar_producto(self.leer_json())
         with _db_lock, db() as con:
             cur = con.execute(
-                "INSERT INTO productos (nombre, precio, stock, stock_minimo, imagen) VALUES (?,?,?,?,?)",
-                datos)
+                "INSERT INTO productos (nombre, precio, stock, stock_minimo, imagen, proveedor_id) "
+                "VALUES (?,?,?,?,?,?)", datos)
         self.enviar(201, {"ok": True, "id": cur.lastrowid})
 
     def api_admin_editar(self, pid):
         self.requiere_login()
-        nombre, precio, stock, minimo, imagen = self._validar_producto(self.leer_json())
+        nombre, precio, stock, minimo, imagen, proveedor = self._validar_producto(self.leer_json())
         with _db_lock, db() as con:
+            con.execute("UPDATE productos SET nombre=?, precio=?, stock=?, stock_minimo=?, proveedor_id=? "
+                        "WHERE id=?", (nombre, precio, stock, minimo, proveedor, pid))
             if imagen:
-                con.execute("UPDATE productos SET nombre=?, precio=?, stock=?, stock_minimo=?, imagen=? "
-                            "WHERE id=?", (nombre, precio, stock, minimo, imagen, pid))
-            else:
-                con.execute("UPDATE productos SET nombre=?, precio=?, stock=?, stock_minimo=? WHERE id=?",
-                            (nombre, precio, stock, minimo, pid))
+                con.execute("UPDATE productos SET imagen=? WHERE id=?", (imagen, pid))
         self.enviar(200, {"ok": True})
 
     def api_admin_borrar(self, pid):
@@ -647,6 +689,136 @@ class Handler(BaseHTTPRequestHandler):
         with _db_lock, db() as con:
             con.execute("DELETE FROM productos WHERE id=?", (pid,))
         self.enviar(200, {"ok": True})
+
+    # --- proveedores -------------------------------------------------------
+    def _validar_proveedor(self, d):
+        def texto(clave, maximo):
+            v = (d.get(clave) or "").strip()
+            if len(v) > maximo:
+                raise ApiError(400, f"El campo «{clave}» es demasiado largo.")
+            return v or None
+        nombre = texto("nombre", 80)
+        if not nombre:
+            raise ApiError(400, "El nombre del proveedor es obligatorio.")
+        ruc = texto("ruc", 11)
+        if ruc and not re.fullmatch(r"\d{11}", ruc):
+            raise ApiError(400, "El RUC debe tener 11 dígitos.")
+        telefono = texto("telefono", 20)
+        if telefono and not re.fullmatch(r"[0-9 +()-]{6,20}", telefono):
+            raise ApiError(400, "Teléfono inválido.")
+        email = texto("email", 80)
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise ApiError(400, "Correo electrónico inválido.")
+        return nombre, ruc, telefono, email, texto("direccion", 120)
+
+    def api_proveedores(self):
+        self.requiere_login()
+        with db() as con:
+            filas = con.execute(
+                "SELECT v.*, (SELECT COUNT(*) FROM productos p WHERE p.proveedor_id = v.id) AS productos "
+                "FROM proveedores v ORDER BY v.nombre COLLATE NOCASE").fetchall()
+        self.enviar(200, [dict(f) for f in filas])
+
+    def api_proveedor_crear(self):
+        self.requiere_login()
+        datos = self._validar_proveedor(self.leer_json())
+        with _db_lock, db() as con:
+            cur = con.execute("INSERT INTO proveedores (nombre, ruc, telefono, email, direccion, creado) "
+                              "VALUES (?,?,?,?,?,?)", (*datos, ahora()))
+        self.enviar(201, {"ok": True, "id": cur.lastrowid})
+
+    def api_proveedor_editar(self, vid):
+        self.requiere_login()
+        datos = self._validar_proveedor(self.leer_json())
+        with _db_lock, db() as con:
+            cur = con.execute("UPDATE proveedores SET nombre=?, ruc=?, telefono=?, email=?, direccion=? "
+                              "WHERE id=?", (*datos, vid))
+        if not cur.rowcount:
+            raise ApiError(404, "Proveedor no encontrado.")
+        self.enviar(200, {"ok": True})
+
+    def api_proveedor_borrar(self, vid):
+        self.requiere_login()
+        with _db_lock, db() as con:
+            n = con.execute("SELECT COUNT(*) FROM productos WHERE proveedor_id=?", (vid,)).fetchone()[0]
+            if n:
+                raise ApiError(409, f"No se puede eliminar: tiene {n} producto(s) asociado(s). "
+                                    "Asígnales otro proveedor primero.")
+            con.execute("DELETE FROM proveedores WHERE id=?", (vid,))
+        self.enviar(200, {"ok": True})
+
+    # --- ventas ------------------------------------------------------------
+    def api_ventas(self):
+        self.requiere_login()
+        hoy = datetime.now().strftime("%Y-%m-%d")
+        mes = hoy[:7]
+        with db() as con:
+            filas = con.execute(
+                "SELECT v.*, (SELECT COALESCE(SUM(cantidad), 0) FROM venta_detalle d WHERE d.venta_id = v.id) "
+                "AS articulos FROM ventas v ORDER BY v.fecha DESC, v.id DESC LIMIT 500").fetchall()
+            r_hoy = con.execute("SELECT COUNT(*), COALESCE(SUM(total), 0) FROM ventas WHERE fecha LIKE ?",
+                                (hoy + "%",)).fetchone()
+            r_mes = con.execute("SELECT COUNT(*), COALESCE(SUM(total), 0) FROM ventas WHERE fecha LIKE ?",
+                                (mes + "%",)).fetchone()
+            unidades = con.execute(
+                "SELECT COALESCE(SUM(d.cantidad), 0) FROM venta_detalle d JOIN ventas v ON v.id = d.venta_id "
+                "WHERE v.fecha LIKE ?", (mes + "%",)).fetchone()[0]
+            top = con.execute(
+                "SELECT d.nombre, SUM(d.cantidad) AS unidades FROM venta_detalle d JOIN ventas v ON v.id = d.venta_id "
+                "WHERE v.fecha LIKE ? GROUP BY d.nombre ORDER BY unidades DESC LIMIT 1", (mes + "%",)).fetchone()
+        self.enviar(200, {
+            "ventas": [dict(f) for f in filas],
+            "resumen": {
+                "hoy_ventas": r_hoy[0], "hoy_total": round(r_hoy[1], 2),
+                "mes_ventas": r_mes[0], "mes_total": round(r_mes[1], 2), "mes_unidades": unidades,
+                "mas_vendido": dict(top) if top else None,
+            },
+        })
+
+    def api_venta_detalle(self, vid):
+        self.requiere_login()
+        with db() as con:
+            v = con.execute("SELECT * FROM ventas WHERE id=?", (vid,)).fetchone()
+            if not v:
+                raise ApiError(404, "Venta no encontrada.")
+            items = con.execute("SELECT * FROM venta_detalle WHERE venta_id=? ORDER BY id", (vid,)).fetchall()
+        self.enviar(200, {**dict(v), "items": [dict(i) for i in items]})
+
+    def api_venta_crear(self):
+        u = self.requiere_login()
+        d = self.leer_json()
+        cliente = (d.get("cliente") or "").strip()[:80] or None
+        cantidades = {}
+        for item in d.get("items") or []:
+            try:
+                pid, cant = int(item.get("producto_id")), int(item.get("cantidad"))
+            except (TypeError, ValueError, AttributeError):
+                raise ApiError(400, "Datos de la venta inválidos.")
+            if cant <= 0:
+                raise ApiError(400, "Las cantidades deben ser mayores que cero.")
+            cantidades[pid] = cantidades.get(pid, 0) + cant
+        if not cantidades:
+            raise ApiError(400, "Agrega al menos un producto a la venta.")
+
+        with _db_lock, db() as con:   # todo o nada: si falta stock no se guarda nada
+            lineas, total = [], 0.0
+            for pid, cant in cantidades.items():
+                p = con.execute("SELECT id, nombre, precio, stock FROM productos WHERE id=?", (pid,)).fetchone()
+                if not p:
+                    raise ApiError(400, "Uno de los productos ya no existe.")
+                if cant > p["stock"]:
+                    raise ApiError(400, f"Stock insuficiente de «{p['nombre']}»: quedan {p['stock']}.")
+                sub = round(p["precio"] * cant, 2)
+                total += sub
+                lineas.append((p["id"], p["nombre"], p["precio"], cant, sub))
+            cur = con.execute("INSERT INTO ventas (fecha, cliente, usuario, total) VALUES (?,?,?,?)",
+                              (ahora(), cliente, u["usuario"], round(total, 2)))
+            vid = cur.lastrowid
+            for pid, nombre, precio, cant, sub in lineas:
+                con.execute("INSERT INTO venta_detalle (venta_id, producto_id, nombre, precio, cantidad, subtotal) "
+                            "VALUES (?,?,?,?,?,?)", (vid, pid, nombre, precio, cant, sub))
+                con.execute("UPDATE productos SET stock = stock - ? WHERE id=?", (cant, pid))
+        self.enviar(201, {"ok": True, "id": vid, "total": round(total, 2)})
 
     # --- historial de accesos --------------------------------------------
     def api_admin_accesos(self):

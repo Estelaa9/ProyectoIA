@@ -29,6 +29,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 import webbrowser
 from datetime import datetime
 from http import cookies
@@ -43,7 +44,8 @@ PUERTO = int(os.environ.get("PUERTO", "8000"))
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
-UPLOADS = os.path.join(WEB, "uploads")
+UPLOADS = os.path.join(WEB, "uploads")   # carpeta antigua de subidas (solo para migrar)
+IMAGENES_PRODUCTOS = os.path.join(WEB, "Imagenes", "productos")  # imágenes subidas desde el panel
 IMAGENES = os.path.join(WEB, "Imagenes")  # imágenes del proyecto (sí se suben a git)
 DATOS = os.path.join(BASE, "datos")
 DB_PATH = os.path.join(DATOS, "tienda.db")
@@ -134,7 +136,7 @@ def _agregar_columnas(con, tabla, columnas):
 
 
 def init_db():
-    os.makedirs(UPLOADS, exist_ok=True)
+    os.makedirs(IMAGENES_PRODUCTOS, exist_ok=True)
     with db() as con:
         con.executescript(
             """
@@ -235,6 +237,15 @@ def init_db():
                     "UPDATE productos SET imagen=? WHERE nombre=? AND imagen LIKE 'data:image/svg%'",
                     (ruta, n),
                 )
+        # Imágenes subidas con versiones anteriores (web/uploads, carpeta que no se sube a git):
+        # se mueven a web/Imagenes/productos para que viajen con el proyecto.
+        for f in con.execute("SELECT id, imagen FROM productos WHERE imagen LIKE '/uploads/%'").fetchall():
+            nombre = os.path.basename(f["imagen"])
+            origen = os.path.join(UPLOADS, nombre)
+            if os.path.isfile(origen):
+                os.replace(origen, os.path.join(IMAGENES_PRODUCTOS, nombre))
+            if os.path.isfile(os.path.join(IMAGENES_PRODUCTOS, nombre)):
+                con.execute("UPDATE productos SET imagen=? WHERE id=?", (f"/Imagenes/productos/{nombre}", f["id"]))
 
 
 def ahora():
@@ -335,6 +346,12 @@ def cerrar_sesiones_de(usuario):
         u = s.get("usuario")
         if (u and u["usuario"] == usuario) or s.get("pendiente") == usuario:
             SESIONES.pop(token, None)
+
+
+def slug(texto):
+    """'Cámara Instantánea' -> 'camara-instantanea' (para nombres de archivo)."""
+    t = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:40] or "producto"
 
 
 def guardar_data_url(data_url, carpeta, nombre_base):
@@ -644,10 +661,11 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "Revisa nombre, precio, stock y stock mínimo.")
         imagen = d.get("imagen") or ""
         if imagen.startswith("data:image/") and not imagen.startswith("data:image/svg"):
-            archivo = guardar_data_url(imagen, UPLOADS, secrets.token_hex(8))
+            # Se guarda en web/Imagenes/productos (carpeta incluida en git y en el ZIP del proyecto).
+            archivo = guardar_data_url(imagen, IMAGENES_PRODUCTOS, f"{slug(nombre)}-{secrets.token_hex(3)}")
             if not archivo:
                 raise ApiError(400, "Imagen no válida.")
-            imagen = f"/uploads/{archivo}"
+            imagen = f"/Imagenes/productos/{archivo}"
         elif imagen.startswith("/Imagenes/"):
             destino = os.path.normpath(os.path.join(WEB, imagen.lstrip("/")))
             if not destino.startswith(IMAGENES + os.sep) or not os.path.isfile(destino):

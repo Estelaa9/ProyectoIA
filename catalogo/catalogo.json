@@ -1,0 +1,71 @@
+{
+  "descripcion": "Catálogo del inventario. Se actualiza solo y se carga al iniciar con una base de datos nueva.",
+  "actualizado": "2026-12-02T15:40:18",
+  "proveedores": [],
+  "productos": [
+    {
+      "nombre": "Auriculares inalámbricos",
+      "precio": 59.9,
+      "stock": 15,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/Audifonos.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Reloj inteligente",
+      "precio": 129.0,
+      "stock": 8,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/RelojInteligente.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Mochila urbana",
+      "precio": 39.5,
+      "stock": 20,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/mochila1.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Cámara nueva",
+      "precio": 89.99,
+      "stock": 5,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/Camara1.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Taza de cerámica",
+      "precio": 12.0,
+      "stock": 40,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/tazaCeramica.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Zapatillas deportivas",
+      "precio": 74.9,
+      "stock": 12,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/zapatillas1.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Lámpara de escritorio",
+      "precio": 29.9,
+      "stock": 0,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/Lampara1.jpeg",
+      "proveedor_id": null
+    },
+    {
+      "nombre": "Teclado mecánico",
+      "precio": 99.0,
+      "stock": 7,
+      "stock_minimo": 5,
+      "imagen": "/Imagenes/teclado1.jpeg",
+      "proveedor_id": null
+    }
+  ]
+}

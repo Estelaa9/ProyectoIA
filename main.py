@@ -49,6 +49,9 @@ IMAGENES_PRODUCTOS = os.path.join(WEB, "Imagenes", "productos")  # imágenes sub
 IMAGENES = os.path.join(WEB, "Imagenes")  # imágenes del proyecto (sí se suben a git)
 DATOS = os.path.join(BASE, "datos")
 DB_PATH = os.path.join(DATOS, "tienda.db")
+# Copia del catálogo (productos y proveedores) que SÍ se sube a git y viaja en el ZIP.
+# No contiene usuarios, contraseñas, datos faciales ni ventas.
+CATALOGO = os.path.join(BASE, "catalogo", "catalogo.json")
 
 PAGINAS = {
     "/": "admin.html",
@@ -136,6 +139,7 @@ def _agregar_columnas(con, tabla, columnas):
 
 
 def init_db():
+    os.makedirs(DATOS, exist_ok=True)   # en una descarga nueva (ZIP o clon) esta carpeta no existe
     os.makedirs(IMAGENES_PRODUCTOS, exist_ok=True)
     with db() as con:
         con.executescript(
@@ -222,7 +226,7 @@ def init_db():
                 "VALUES (?,?,?,?,1,?)",
                 ("Administrador", "admin", hash_password("admin123"), "masculino", ahora()),
             )
-        if not con.execute("SELECT 1 FROM productos").fetchone():
+        if not con.execute("SELECT 1 FROM productos").fetchone() and not importar_catalogo(con):
             con.executemany(
                 "INSERT INTO productos (nombre, precio, stock, imagen) VALUES (?,?,?,?)",
                 [(n, p, s, imagen_de_carpeta(f) or svg_placeholder(e, a, b))
@@ -250,6 +254,69 @@ def init_db():
 
 def ahora():
     return datetime.now().isoformat(timespec="seconds")
+
+
+# ----------------------------------------------------------------------------
+# Catálogo portátil (catalogo/catalogo.json)
+# ----------------------------------------------------------------------------
+_catalogo_lock = threading.Lock()
+CAMPOS_PROVEEDOR = ("nombre", "ruc", "telefono", "email", "direccion")
+CAMPOS_PRODUCTO = ("nombre", "precio", "stock", "stock_minimo", "imagen")
+
+
+def exportar_catalogo():
+    """Escribe productos y proveedores en catalogo/catalogo.json.
+    Lectura y escritura van juntas bajo el mismo bloqueo, para que una exportación
+    antigua nunca sobrescriba a una más reciente."""
+    with _catalogo_lock:
+        with db() as con:
+            proveedores = [dict(f) for f in con.execute(
+                "SELECT id, nombre, ruc, telefono, email, direccion FROM proveedores ORDER BY id")]
+            productos = [dict(f) for f in con.execute(
+                "SELECT nombre, precio, stock, stock_minimo, imagen, proveedor_id FROM productos ORDER BY id")]
+        datos = {
+            "descripcion": "Catálogo del inventario. Se actualiza solo y se carga al iniciar con una base de datos nueva.",
+            "actualizado": ahora(),
+            "proveedores": proveedores,
+            "productos": productos,
+        }
+        os.makedirs(os.path.dirname(CATALOGO), exist_ok=True)
+        temporal = CATALOGO + ".tmp"
+        with open(temporal, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(temporal, CATALOGO)
+
+
+def importar_catalogo(con):
+    """Carga catalogo/catalogo.json en una base de datos vacía. Devuelve True si cargó algo."""
+    if not os.path.isfile(CATALOGO):
+        return False
+    # Primero se lee y valida todo; si algo está mal no se inserta nada.
+    try:
+        with open(CATALOGO, encoding="utf-8") as f:
+            datos = json.load(f)
+        proveedores = [(v.get("id"), tuple(v.get(k) for k in CAMPOS_PROVEEDOR)) for v in datos.get("proveedores", [])]
+        productos = [(str(p["nombre"]), float(p["precio"]), int(p["stock"]),
+                      int(p.get("stock_minimo", STOCK_MINIMO_POR_DEFECTO)), p.get("imagen"), p.get("proveedor_id"))
+                     for p in datos.get("productos", [])]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"    Aviso: no se pudo leer {CATALOGO} ({e}); se usan los productos de ejemplo.")
+        return False
+    if not productos:
+        return False
+    nuevos_ids = {}
+    for viejo_id, campos in proveedores:
+        cur = con.execute(
+            "INSERT INTO proveedores (nombre, ruc, telefono, email, direccion, creado) VALUES (?,?,?,?,?,?)",
+            (*campos, ahora()))
+        nuevos_ids[viejo_id] = cur.lastrowid
+    for nombre, precio, stock, minimo, imagen, prov in productos:
+        con.execute(
+            "INSERT INTO productos (nombre, precio, stock, stock_minimo, imagen, proveedor_id) VALUES (?,?,?,?,?,?)",
+            (nombre, precio, stock, minimo, imagen, nuevos_ids.get(prov)))
+    print(f"    Catálogo cargado desde {CATALOGO}: {len(productos)} productos, {len(proveedores)} proveedores.")
+    return True
 
 
 def obtener_umbral():
@@ -510,7 +577,13 @@ class Handler(BaseHTTPRequestHandler):
         for m, patron, fn in rutas:
             r = re.match(patron, ruta)
             if r and m == metodo:
-                return fn(*r.groups())
+                fn(*r.groups())
+                if metodo != "GET" and ruta.startswith(("admin/productos", "admin/proveedores", "admin/ventas")):
+                    try:
+                        exportar_catalogo()   # mantiene catalogo/catalogo.json al día
+                    except OSError as e:
+                        self.log_error("No se pudo actualizar el catálogo: %r", e)
+                return
         raise ApiError(404, "Ruta no encontrada")
 
     # --- autenticación ----------------------------------------------------
@@ -933,6 +1006,7 @@ def main():
         if hasattr(flujo, "reconfigure"):
             flujo.reconfigure(encoding="utf-8", errors="replace")
     init_db()
+    exportar_catalogo()
     servidor = ThreadingHTTPServer(("127.0.0.1", PUERTO), Handler)
     print(f"{NOMBRE_TIENDA} — inventario en http://localhost:{PUERTO}  (Ctrl+C para detener)")
     print("    Usuario inicial: admin / admin123")

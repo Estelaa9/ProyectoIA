@@ -7,97 +7,75 @@
   <link rel="stylesheet" href="/css/estilos.css">
 </head>
 <body>
-  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+  <header class="cabecera-auth"><div class="contenedor"><span class="logo" data-tienda></span><small>Nueva cuenta</small></div></header>
 
-  <main class="auth ancha"><div class="contenedor auth ancha">
-    <div class="tarjeta">
-      <h1>Crear cuenta</h1>
-      <p class="sub">Completa tus datos y registra tu rostro para el acceso en dos pasos.</p>
-      <div class="mensaje" id="msg"></div>
-      <form id="form" class="rejilla-registro">
-        <div>
-          <div class="campo"><label for="nombre">Nombre completo</label><input id="nombre" required maxlength="60"></div>
-          <div class="campo"><label for="usuario">Usuario</label><input id="usuario" required pattern="[A-Za-z0-9_.]{3,30}" title="De 3 a 30 caracteres: letras, números, _ o ." autocomplete="username"></div>
-          <div class="campo"><label for="password">Contraseña</label><input id="password" type="password" required minlength="6" autocomplete="new-password"></div>
-          <div class="campo"><label for="password2">Repetir contraseña</label><input id="password2" type="password" required minlength="6" autocomplete="new-password"></div>
-          <div class="campo">
-            <label>Género</label>
-            <div class="opciones">
-              <label><input type="radio" name="genero" value="femenino" required> Femenino</label>
-              <label><input type="radio" name="genero" value="masculino"> Masculino</label>
+  <main class="auth-split ancha">
+    <div class="auth-imagen">
+      <img src="/Imagenes/ChicaPortada.jpeg" alt="">
+      <blockquote>“Tu rostro es tu llave.”<small>Registro con verificación facial</small></blockquote>
+    </div>
+    <div class="auth-panel">
+      <div class="auth-form ancho">
+        <span class="antetitulo">Nueva cuenta</span>
+        <h1>Crear cuenta</h1>
+        <p class="sub">Completa tus datos y registra tu rostro con 5 fotos. Después ingresarás con tu contraseña y tu rostro.</p>
+        <div class="mensaje" id="msg" role="alert"></div>
+        <form id="form" class="rejilla-usuario">
+          <div>
+            <div class="campo"><label for="nombre">Nombre completo</label><input id="nombre" required maxlength="60" autocomplete="name"></div>
+            <div class="campo"><label for="usuario">Usuario</label><input id="usuario" required pattern="[A-Za-z0-9_.]{3,30}" title="De 3 a 30 caracteres: letras, números, _ o ." autocomplete="username"></div>
+            <div class="campo"><label for="password">Contraseña</label><input id="password" type="password" required minlength="6" autocomplete="new-password"></div>
+            <div class="campo"><label for="password2">Repetir contraseña</label><input id="password2" type="password" required minlength="6" autocomplete="new-password"></div>
+            <div class="campo">
+              <span class="rotulo-campo">Género</span>
+              <div class="opciones">
+                <label><input type="radio" name="genero" value="femenino" required> Femenino</label>
+                <label><input type="radio" name="genero" value="masculino"> Masculino</label>
+              </div>
             </div>
           </div>
-        </div>
-        <div>
-          <div class="campo" style="margin-bottom:.4rem"><label>Captura de rostro</label></div>
-          <div class="camara" id="camara">
-            <video playsinline muted></video>
-            <img id="foto" alt="Rostro capturado" hidden>
-            <div class="guia"></div>
-            <div class="aviso">Pulsa «Activar cámara» para registrar tu rostro.</div>
+          <div>
+            <div class="campo" style="margin-bottom:.5rem"><span class="rotulo-campo">Registro facial</span></div>
+            <div id="registro"></div>
+            <button class="btn ancho" type="submit" id="crear" style="margin-top:1.2rem" disabled>Crear cuenta</button>
+            <p class="auth-pie">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a></p>
           </div>
-          <div class="acciones-camara">
-            <button type="button" class="btn secundario" id="activar">Activar cámara</button>
-            <button type="button" class="btn secundario" id="capturar" disabled>Capturar rostro</button>
-          </div>
-          <button class="btn ancho" type="submit" style="margin-top:1.25rem">Crear cuenta</button>
-          <p class="sub" style="margin:1rem 0 0;text-align:center">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a></p>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
-  </div></main>
+  </main>
 
-  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
-
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"
+          integrity="sha384-M5nePoB6/w/a9JhtegEibSLGiJy/+QMZZMfvcxjWVCQW/HPwrQ7i21V/Px/8AyVA" crossorigin="anonymous"></script>
   <script src="/js/app.js"></script>
+  <script src="/js/rostro.js"></script>
   <script>
-    App.cargarSesion();
-    const marco = document.getElementById("camara");
-    const camara = new Camara(marco);
-    const foto = document.getElementById("foto");
-    const btnActivar = document.getElementById("activar");
-    const btnCapturar = document.getElementById("capturar");
-    const msg = document.getElementById("msg");
-    let rostro = null;
+    const $ = (id) => document.getElementById(id);
+    const msg = $("msg");
+    const registro = new RegistroFacial($("registro"));
+    registro.el.addEventListener("cambio", (e) => ($("crear").disabled = !e.detail.completo));
 
-    btnActivar.addEventListener("click", async () => {
-      try {
-        await camara.iniciar();
-        foto.hidden = true;
-        rostro = null;
-        marco.classList.remove("ok");
-        btnCapturar.disabled = false;
-        btnActivar.textContent = "Reiniciar cámara";
-      } catch (err) { App.mensaje(msg, err.message); }
-    });
+    App.cargarSesion().then((s) => { if (s.usuario) location.replace("/"); });
 
-    btnCapturar.addEventListener("click", () => {
-      rostro = camara.capturar();
-      foto.src = rostro;
-      foto.hidden = false;
-      camara.detener();
-      marco.classList.add("ok");
-      btnCapturar.disabled = true;
-      btnActivar.textContent = "Repetir captura";
-      App.toast("Rostro capturado ✓");
-    });
-
-    document.getElementById("form").addEventListener("submit", async (e) => {
+    $("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const v = (id) => document.getElementById(id).value;
+      const v = (id) => $(id).value;
       if (v("password") !== v("password2")) return App.mensaje(msg, "Las contraseñas no coinciden.");
-      if (!rostro) return App.mensaje(msg, "Debes capturar tu rostro con la cámara.");
-      const btn = e.submitter;
+      if (!registro.completo()) return App.mensaje(msg, "Completa las 5 capturas del rostro.");
+      const btn = $("crear");
       btn.disabled = true;
       try {
         await App.api("registro", { method: "POST", body: {
           nombre: v("nombre"), usuario: v("usuario"), password: v("password"),
-          genero: document.querySelector("input[name=genero]:checked").value, rostro,
+          genero: document.querySelector("input[name=genero]:checked").value, ...registro.datos(),
         }});
-        App.mensaje(msg, "¡Cuenta creada! Redirigiendo al inicio de sesión…", "ok");
-        setTimeout(() => (location.href = "/login"), 1400);
+        registro.detener();
+        App.mensaje(msg, "¡Cuenta creada! Ahora inicia sesión con tu contraseña y tu rostro…", "ok");
+        msg.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => (location.href = "/login"), 1800);
       } catch (err) {
         App.mensaje(msg, err.message);
+        msg.scrollIntoView({ behavior: "smooth", block: "center" });
         btn.disabled = false;
       }
     });

@@ -7,72 +7,243 @@
   <link rel="stylesheet" href="/css/estilos.css">
 </head>
 <body>
-  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+  <header class="cabecera-auth"><div class="contenedor"><span class="logo" data-tienda></span><small>Acceso seguro</small></div></header>
 
-  <main class="auth"><div class="contenedor auth">
-    <div class="tarjeta">
-      <div class="pasos"><div class="paso hecho"></div><div class="paso hecho"></div></div>
-      <h1>Verificación facial</h1>
-      <p class="sub">Paso 2 de 2 · Mira a la cámara y centra tu rostro en el óvalo.</p>
-      <div class="mensaje" id="msg"></div>
-      <div class="camara" id="camara">
-        <video playsinline muted></video>
-        <div class="guia"></div>
-        <div class="aviso">Iniciando cámara…</div>
-      </div>
-      <div class="acciones-camara">
-        <a class="btn secundario" href="/login">Volver</a>
-        <button class="btn" id="verificar" disabled>Verificar rostro</button>
+  <main class="auth-split ancha">
+    <div class="auth-imagen">
+      <img src="/Imagenes/ChicaPortada.jpeg" alt="">
+      <blockquote>“Tu rostro es tu llave.”<small>Paso 2 · Verificación facial</small></blockquote>
+    </div>
+    <div class="auth-panel">
+      <div class="auth-form">
+        <div class="pasos">
+          <div class="pasos-barra"><div class="paso hecho"></div><div class="paso hecho"></div></div>
+          <div class="pasos-texto"><span>1 · Credenciales</span><span class="actual">2 · Verificación facial</span></div>
+        </div>
+        <span class="antetitulo" id="antetitulo">Último paso</span>
+        <h1 id="titulo">Verificación facial</h1>
+        <p class="sub" id="subtitulo">Cargando el reconocimiento facial…</p>
+        <div class="mensaje" id="msg" role="alert"></div>
+
+        <!-- Primer ingreso del sistema: registro del propio rostro -->
+        <section id="seccion-registro" hidden>
+          <p class="nota">Es el primer ingreso al sistema y aún no hay rostros registrados. Registra tu rostro con 5 fotos; después lo verificaremos para darte acceso.</p>
+          <div id="registro"></div>
+          <button class="btn ancho" id="guardar-rostro" style="margin-top:1rem" disabled>Guardar rostro y continuar</button>
+        </section>
+
+        <!-- Verificación -->
+        <section id="seccion-verificacion" hidden>
+          <div class="camara" id="camara">
+            <video playsinline muted></video>
+            <canvas class="escaneo" id="lienzo"></canvas>
+            <div class="guia"></div>
+            <span class="indicacion" id="indicacion">Mira a la cámara</span>
+            <span class="chip-escaneo" id="chip" hidden></span>
+            <div class="progreso-captura" hidden id="progreso"><span></span></div>
+            <div class="aviso">Iniciando cámara…</div>
+          </div>
+          <div class="acciones-camara">
+            <a class="btn secundario" href="/login" id="volver">Volver</a>
+            <button class="btn" id="verificar" disabled>Iniciar verificación</button>
+          </div>
+          <p class="auth-pie" id="intentos"></p>
+          <div id="resultado"></div>
+        </section>
       </div>
     </div>
-  </div></main>
+  </main>
 
-  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
-
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"
+          integrity="sha384-M5nePoB6/w/a9JhtegEibSLGiJy/+QMZZMfvcxjWVCQW/HPwrQ7i21V/Px/8AyVA" crossorigin="anonymous"></script>
   <script src="/js/app.js"></script>
+  <script src="/js/rostro.js"></script>
   <script>
-    const marco = document.getElementById("camara");
+    const $ = (id) => document.getElementById(id);
+    const msg = $("msg");
+    const marco = $("camara");
     const camara = new Camara(marco);
-    const btn = document.getElementById("verificar");
-    const msg = document.getElementById("msg");
+    const btn = $("verificar");
+    let ses;
 
-    (async () => {
-      const s = await App.cargarSesion();
-      if (s.usuario) return location.replace("/");
-      if (!s.pendiente) return location.replace("/login");
+    const indicacion = (t) => ($("indicacion").textContent = t);
+    const chip = (texto, clase = "") => {
+      const c = $("chip");
+      c.hidden = !texto;
+      c.textContent = texto || "";
+      c.className = `chip-escaneo ${clase}`;
+    };
+    const progreso = (n, total) => {
+      $("progreso").hidden = false;
+      $("progreso").firstElementChild.style.width = `${(100 * n) / total}%`;
+    };
+    const pintarIntentos = (n) => ($("intentos").textContent = `Intento ${n} de ${ses.max_intentos} · umbral requerido ${ses.umbral}%`);
+
+    function mostrarResultado(r) {
+      const ok = r.aprobado;
+      const si = (v) => (v ? "si" : "no");
+      $("resultado").innerHTML = `
+        <div class="resultado ${ok ? "aprobado" : "rechazado"}">
+          <div class="resultado-cabecera">
+            <span class="rotulo-campo">Similitud facial</span>
+            <span class="veredicto ${si(ok)}">${App.icono(ok ? "check" : "cruz")} ${ok ? "Acceso concedido" : "Acceso denegado"}</span>
+          </div>
+          <div class="resultado-valor">${r.similitud.toFixed(1)}%</div>
+          <div class="barra-similitud" role="img" aria-label="Similitud ${r.similitud.toFixed(1)}% frente a un umbral de ${r.umbral}%">
+            <div class="relleno" style="width:0"></div>
+            <div class="marca" style="left:${r.umbral}%"><span>Umbral ${r.umbral}%</span></div>
+          </div>
+          <dl class="metricas-lista">
+            <div><dt>Umbral requerido</dt><dd>${r.umbral}%</dd></div>
+            <div><dt>Calidad de imagen</dt><dd>${r.calidad.toFixed(0)}%</dd></div>
+            <div><dt>Tiempo de verificación</dt><dd>${r.tiempo_ms.toLocaleString("es-PE")} ms</dd></div>
+            <div><dt>Fotogramas analizados</dt><dd>${r.fotogramas}</dd></div>
+            <div><dt>Intento</dt><dd>${r.intento} de ${r.max_intentos}</dd></div>
+          </dl>
+        </div>`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        $("resultado").querySelector(".relleno").style.width = `${Math.min(100, r.similitud)}%`;
+      }));
+    }
+
+    async function modoVerificacion() {
+      $("seccion-verificacion").hidden = false;
+      $("antetitulo").textContent = "Último paso";
+      $("titulo").textContent = "Verificación facial";
+      $("subtitulo").textContent = "Pulsa «Iniciar verificación» y mantén tu rostro dentro del óvalo, mirando a la cámara.";
+      pintarIntentos(ses.intento);
       try {
         await camara.iniciar();
         btn.disabled = false;
       } catch (err) {
         App.mensaje(msg, err.message);
-        marco.querySelector(".aviso").textContent = "📷 Cámara no disponible";
+        marco.querySelector(".aviso").textContent = "Cámara no disponible";
       }
-    })();
+    }
+
+    function modoRegistro() {
+      $("seccion-registro").hidden = false;
+      $("antetitulo").textContent = "Configuración inicial";
+      $("titulo").textContent = "Registra tu rostro";
+      $("subtitulo").textContent = "Sigue las indicaciones: 5 fotos con ligeras variaciones de ángulo.";
+      const reg = new RegistroFacial($("registro"));
+      reg.el.addEventListener("cambio", (e) => ($("guardar-rostro").disabled = !e.detail.completo));
+      $("guardar-rostro").addEventListener("click", async (e) => {
+        e.target.disabled = true;
+        try {
+          await App.api("registro-inicial", { method: "POST", body: reg.datos() });
+          reg.detener();
+          $("seccion-registro").hidden = true;
+          msg.className = "mensaje";
+          App.toast("Rostro registrado ✓ Ahora verifica tu identidad");
+          modoVerificacion();
+        } catch (err) {
+          App.mensaje(msg, err.message);
+          e.target.disabled = false;
+        }
+      });
+    }
 
     btn.addEventListener("click", async () => {
+      const video = camara.video;
       btn.disabled = true;
-      btn.textContent = "Verificando…";
       msg.className = "mensaje";
-      const imagen = camara.capturar();
-      marco.classList.add("escaneando");
-      await new Promise((r) => setTimeout(r, 1800)); // animación de análisis (verificación simulada)
+      $("resultado").innerHTML = "";
+      marco.classList.remove("ok", "fallo");
+      $("progreso").hidden = true;
+      Rostro.limpiarEscaneo($("lienzo"));
+      chip("Escaneando…");
+      let leidos = 0;
       try {
-        const r = await App.api("verificar-rostro", { method: "POST", body: { imagen } });
+        // 1) Análisis de varios fotogramas
+        btn.textContent = "Analizando…";
+        indicacion("Mira a la cámara");
+        marco.classList.add("escaneando");
+        const t0 = performance.now();
+        const cap = await Rostro.capturarFotogramas(video, {
+          cantidad: ses.min_fotogramas,
+          alProgreso: (n, t) => { leidos = n; progreso(n, t); },
+          alFotograma: (det, q) => {
+            Rostro.dibujarEscaneo($("lienzo"), video, det);
+            chip(det ? `Escaneando ${leidos}/${ses.min_fotogramas} · calidad ${q.puntaje}%` : q.motivos[0], q.ok ? "" : "error");
+          },
+        });
+        const tiempo = Math.round(performance.now() - t0);
         marco.classList.remove("escaneando");
-        marco.classList.add("ok");
-        camara.detener();
-        const texto = `${r.usuario.genero === "femenino" ? "Bienvenida" : "Bienvenido"}, ${r.usuario.nombre}`;
-        App.mensaje(msg, `✓ Rostro verificado. ${texto}`, "ok");
-        btn.textContent = "Acceso concedido";
-        await App.saludar(r.usuario);   // saludo de voz (Web Speech API)
-        location.href = r.usuario.es_admin ? "/admin" : "/";
+
+        if (cap.vectores.length < ses.min_fotogramas) {
+          App.mensaje(msg, `No se obtuvieron ${ses.min_fotogramas} fotogramas de buena calidad` +
+            (cap.motivo ? ` (${cap.motivo.toLowerCase()})` : "") + ". Este intento no cuenta: ajústate y vuelve a intentarlo.");
+          indicacion("Mira a la cámara");
+          Rostro.limpiarEscaneo($("lienzo"));
+          chip("");
+          btn.textContent = "Reintentar";
+          btn.disabled = false;
+          return;
+        }
+
+        // 2) Comparación en el servidor
+        const r = await App.api("verificar-rostro", { method: "POST", body: {
+          fotogramas: cap.vectores, calidad: cap.calidad, tiempo_ms: tiempo,
+        }});
+        mostrarResultado(r);
+        chip(`Similitud ${r.similitud.toFixed(1)}% ${r.aprobado ? "✓" : "✗"}`, r.aprobado ? "ok" : "error");
+
+        if (r.aprobado) {
+          marco.classList.add("ok");
+          indicacion("Identidad verificada ✓");
+          camara.detener();
+          const saludo = `${r.usuario.genero === "femenino" ? "Bienvenida" : "Bienvenido"}, ${r.usuario.nombre}`;
+          App.mensaje(msg, `✓ Acceso concedido. ${saludo}`, "ok");
+          btn.textContent = "Acceso concedido";
+          await App.saludar(r.usuario);   // saludo de voz (Web Speech API)
+          location.href = "/";
+        } else if (r.bloqueado) {
+          marco.classList.add("fallo");
+          camara.detener();
+          const t = `Se superaron los ${r.max_intentos} intentos fallidos. El acceso queda bloqueado ${r.bloqueo_minutos} minutos.`;
+          App.mensaje(msg, `${t} Volviendo al paso 1…`);
+          sessionStorage.setItem("aviso-login", t);
+          btn.textContent = "Bloqueado";
+          $("intentos").textContent = "";
+          setTimeout(() => (location.href = "/login"), 4500);
+        } else {
+          marco.classList.add("fallo");
+          const motivo = "La similitud no alcanza el umbral.";
+          const quedan = r.max_intentos - r.intento;
+          App.mensaje(msg, `${motivo} Te ${quedan === 1 ? "queda 1 intento" : `quedan ${quedan} intentos`}.`);
+          indicacion("Mira a la cámara");
+          pintarIntentos(r.intento + 1);
+          btn.textContent = "Reintentar";
+          btn.disabled = false;
+        }
       } catch (err) {
         marco.classList.remove("escaneando");
+        Rostro.limpiarEscaneo($("lienzo"));
+        chip("");
         App.mensaje(msg, err.message);
-        btn.disabled = false;
-        btn.textContent = "Reintentar";
+        if (err.status === 400 || err.status === 403) {
+          setTimeout(() => (location.href = "/login"), 3000);
+        } else {
+          btn.textContent = "Reintentar";
+          btn.disabled = false;
+        }
       }
     });
+
+    (async () => {
+      ses = await App.cargarSesion();
+      if (ses.usuario) return location.replace("/");
+      if (!ses.pendiente) return location.replace("/login");
+      try {
+        await Rostro.cargar();
+      } catch (err) {
+        $("subtitulo").textContent = "";
+        return App.mensaje(msg, err.message);
+      }
+      if (ses.registro_inicial) modoRegistro();
+      else modoVerificacion();
+    })();
   </script>
 </body>
 </html>

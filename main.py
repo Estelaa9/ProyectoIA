@@ -1,16 +1,26 @@
 """
-Tienda web básica — servidor sin dependencias externas (solo biblioteca estándar).
+Sistema de inventario con acceso facial — servidor sin dependencias externas
+(solo biblioteca estándar de Python).
 
 Ejecutar:   python main.py
 Abrir:      http://localhost:8000
 
-Administrador por defecto:  usuario "admin"  /  contraseña "admin123"
+Usuario inicial:  "admin" / contraseña "admin123".
+En el primer ingreso (cuando aún nadie tiene rostro registrado) el sistema pide
+registrar el rostro de esa persona. Solo los usuarios con rostro registrado pueden
+entrar. Las cuentas nuevas se crean desde «Regístrate» (pantalla de login) o desde
+el módulo «Usuarios», y en ambos casos incluyen las 5 capturas del rostro.
+
+El reconocimiento facial se ejecuta en el navegador con face-api (detección,
+puntos faciales y embeddings de 128 dimensiones). El servidor guarda los
+embeddings y es quien calcula la similitud y decide si se concede el acceso.
 """
 
 import base64
 import hashlib
 import hmac
 import json
+import math
 import mimetypes
 import os
 import re
@@ -18,6 +28,7 @@ import secrets
 import sqlite3
 import sys
 import threading
+import time
 import webbrowser
 from datetime import datetime
 from http import cookies
@@ -33,20 +44,28 @@ PUERTO = int(os.environ.get("PUERTO", "8000"))
 BASE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
 UPLOADS = os.path.join(WEB, "uploads")
+IMAGENES = os.path.join(WEB, "Imagenes")  # imágenes del proyecto (sí se suben a git)
 DATOS = os.path.join(BASE, "datos")
-ROSTROS = os.path.join(DATOS, "rostros")
 DB_PATH = os.path.join(DATOS, "tienda.db")
 
 PAGINAS = {
-    "/": "index.html",
+    "/": "admin.html",
+    "/admin": "admin.html",
     "/login": "login.html",
     "/registro": "registro.html",
     "/verificacion": "verificacion.html",
-    "/carrito": "carrito.html",
-    "/admin": "admin.html",
 }
 
 MAX_BODY = 8 * 1024 * 1024  # 8 MB
+
+# Reconocimiento facial
+UMBRAL_POR_DEFECTO = 80.0    # % de similitud mínima para aceptar
+MAX_INTENTOS = 3             # intentos faciales antes de bloquear
+BLOQUEO_MINUTOS = 5          # duración del bloqueo temporal
+MUESTRAS_REGISTRO = 5        # fotos/embeddings al registrar un rostro
+MIN_FOTOGRAMAS = 5           # fotogramas mínimos al verificar
+DIM_EMBEDDING = 128
+STOCK_MINIMO_POR_DEFECTO = 5
 
 # ----------------------------------------------------------------------------
 # Base de datos
@@ -82,20 +101,39 @@ def svg_placeholder(emoji, c1, c2):
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
+# (nombre, precio, stock, archivo en web/Imagenes sin extensión, emoji, color1, color2)
+# Si existe web/Imagenes/<archivo>.jpg/.jpeg/.png/.webp/.gif se usa esa imagen;
+# si no, se dibuja un marcador con el emoji.
 PRODUCTOS_INICIALES = [
-    ("Auriculares inalámbricos", 59.90, 15, "🎧", "#6366f1", "#a855f7"),
-    ("Reloj inteligente", 129.00, 8, "⌚", "#0ea5e9", "#22d3ee"),
-    ("Mochila urbana", 39.50, 20, "🎒", "#f97316", "#facc15"),
-    ("Cámara instantánea", 89.99, 5, "📷", "#ec4899", "#f43f5e"),
-    ("Taza de cerámica", 12.00, 40, "☕", "#84cc16", "#10b981"),
-    ("Zapatillas deportivas", 74.90, 12, "👟", "#14b8a6", "#3b82f6"),
-    ("Lámpara de escritorio", 29.90, 0, "💡", "#eab308", "#f97316"),
-    ("Teclado mecánico", 99.00, 7, "⌨️", "#64748b", "#334155"),
+    ("Auriculares inalámbricos", 59.90, 15, "Audifonos", "🎧", "#6366f1", "#a855f7"),
+    ("Reloj inteligente", 129.00, 8, "RelojInteligente", "⌚", "#0ea5e9", "#22d3ee"),
+    ("Mochila urbana", 39.50, 20, "mochila1", "🎒", "#f97316", "#facc15"),
+    ("Cámara instantánea", 89.99, 5, "Camara1", "📷", "#ec4899", "#f43f5e"),
+    ("Taza de cerámica", 12.00, 40, "tazaCeramica", "☕", "#84cc16", "#10b981"),
+    ("Zapatillas deportivas", 74.90, 12, "zapatillas1", "👟", "#14b8a6", "#3b82f6"),
+    ("Lámpara de escritorio", 29.90, 0, "Lampara1", "💡", "#eab308", "#f97316"),
+    ("Teclado mecánico", 99.00, 7, "teclado1", "⌨️", "#64748b", "#334155"),
 ]
 
 
+def imagen_de_carpeta(archivo):
+    """Devuelve '/Imagenes/<archivo>.<ext>' si existe en web/Imagenes, o None."""
+    for ext in ("jpg", "jpeg", "png", "webp", "gif"):
+        for nombre in (f"{archivo}.{ext}", f"{archivo}.{ext.upper()}"):
+            if os.path.isfile(os.path.join(IMAGENES, nombre)):
+                return f"/Imagenes/{nombre}"
+    return None
+
+
+def _agregar_columnas(con, tabla, columnas):
+    """Migración simple: añade las columnas que falten a una tabla existente."""
+    existentes = {f["name"] for f in con.execute(f"PRAGMA table_info({tabla})")}
+    for nombre, definicion in columnas:
+        if nombre not in existentes:
+            con.execute(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {definicion}")
+
+
 def init_db():
-    os.makedirs(ROSTROS, exist_ok=True)
     os.makedirs(UPLOADS, exist_ok=True)
     with db() as con:
         con.executescript(
@@ -125,8 +163,31 @@ def init_db():
                 resultado TEXT NOT NULL,
                 detalle TEXT
             );
+            CREATE TABLE IF NOT EXISTS config (
+                clave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL
+            );
             """
         )
+        # Columnas nuevas (bases de datos creadas con versiones anteriores).
+        _agregar_columnas(con, "usuarios", [
+            ("activo", "INTEGER NOT NULL DEFAULT 1"),
+            ("embeddings", "TEXT"),          # JSON: lista de 5 vectores de 128 valores
+        ])
+        _agregar_columnas(con, "productos", [
+            ("stock_minimo", f"INTEGER NOT NULL DEFAULT {STOCK_MINIMO_POR_DEFECTO}"),
+        ])
+        _agregar_columnas(con, "accesos", [
+            ("similitud", "REAL"),           # % de similitud (solo intentos faciales)
+            ("umbral", "REAL"),              # umbral usado en ese intento
+            ("vida", "INTEGER"),             # prueba de vida superada (1/0)
+            ("calidad", "REAL"),             # calidad media de imagen (%)
+            ("tiempo_ms", "INTEGER"),        # tiempo de verificación
+            ("intento", "INTEGER"),          # número de intento (1..3)
+        ])
+        con.execute("INSERT OR IGNORE INTO config (clave, valor) VALUES ('umbral', ?)",
+                    (str(UMBRAL_POR_DEFECTO),))
+
         if not con.execute("SELECT 1 FROM usuarios WHERE usuario='admin'").fetchone():
             con.execute(
                 "INSERT INTO usuarios (nombre, usuario, password, genero, es_admin, creado) "
@@ -136,35 +197,125 @@ def init_db():
         if not con.execute("SELECT 1 FROM productos").fetchone():
             con.executemany(
                 "INSERT INTO productos (nombre, precio, stock, imagen) VALUES (?,?,?,?)",
-                [(n, p, s, svg_placeholder(e, a, b)) for n, p, s, e, a, b in PRODUCTOS_INICIALES],
+                [(n, p, s, imagen_de_carpeta(f) or svg_placeholder(e, a, b))
+                 for n, p, s, f, e, a, b in PRODUCTOS_INICIALES],
             )
+        # Bases de datos ya existentes: si un producto inicial sigue con el marcador
+        # y ahora hay imagen en web/Imagenes, se le asigna (no toca imágenes elegidas a mano).
+        for n, _p, _s, f, _e, _a, _b in PRODUCTOS_INICIALES:
+            ruta = imagen_de_carpeta(f)
+            if ruta:
+                con.execute(
+                    "UPDATE productos SET imagen=? WHERE nombre=? AND imagen LIKE 'data:image/svg%'",
+                    (ruta, n),
+                )
 
 
 def ahora():
     return datetime.now().isoformat(timespec="seconds")
 
 
-def registrar_acceso(usuario, exito, detalle):
+def obtener_umbral():
+    with db() as con:
+        f = con.execute("SELECT valor FROM config WHERE clave='umbral'").fetchone()
+    return float(f["valor"]) if f else UMBRAL_POR_DEFECTO
+
+
+def registrar_acceso(usuario, exito, detalle, **metricas):
     t = datetime.now()
     with _db_lock, db() as con:
         con.execute(
-            "INSERT INTO accesos (usuario, fecha, hora, resultado, detalle) VALUES (?,?,?,?,?)",
+            "INSERT INTO accesos (usuario, fecha, hora, resultado, detalle, "
+            "similitud, umbral, vida, calidad, tiempo_ms, intento) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (usuario, t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S"),
-             "Exitoso" if exito else "Fallido", detalle),
+             "Exitoso" if exito else "Fallido", detalle,
+             metricas.get("similitud"), metricas.get("umbral"),
+             None if metricas.get("vida") is None else int(bool(metricas["vida"])),
+             metricas.get("calidad"), metricas.get("tiempo_ms"), metricas.get("intento")),
         )
 
 
+def hay_rostros_registrados():
+    with db() as con:
+        return bool(con.execute(
+            "SELECT 1 FROM usuarios WHERE embeddings IS NOT NULL AND activo=1").fetchone())
+
+
 # ----------------------------------------------------------------------------
-# Sesiones (en memoria)
+# Reconocimiento facial: comparación de embeddings
 # ----------------------------------------------------------------------------
-SESIONES = {}  # token -> {"pendiente": usuario|None, "usuario": dict|None, "carrito": {id: cant}}
+def validar_embeddings(lista, minimo, maximo):
+    """Comprueba que sea una lista de vectores de 128 números finitos."""
+    if not isinstance(lista, list) or not (minimo <= len(lista) <= maximo):
+        return None
+    limpios = []
+    for v in lista:
+        if not isinstance(v, list) or len(v) != DIM_EMBEDDING:
+            return None
+        try:
+            fv = [float(x) for x in v]
+        except (TypeError, ValueError):
+            return None
+        if not all(math.isfinite(x) and abs(x) < 5 for x in fv):
+            return None
+        limpios.append([round(x, 6) for x in fv])
+    return limpios
+
+
+def similitud(a, b):
+    """
+    Similitud (%) entre dos embeddings de face-api a partir de su distancia euclídea d.
+    similitud = 100 · (1 − d² / 1,25), recortada a 0–100.
+    Equivalencias: d = 0,25 → 95 %, d = 0,40 → 87 %, d = 0,50 → 80 %, d = 0,61 → 70 %.
+    (face-api considera «misma persona» por debajo de d ≈ 0,6; 80 % equivale a d = 0,5,
+    un criterio algo más estricto.)
+    """
+    d2 = sum((x - y) ** 2 for x, y in zip(a, b))
+    return max(0.0, min(100.0, 100.0 * (1.0 - d2 / 1.25)))
+
+
+def comparar(fotogramas, guardados):
+    """Para cada fotograma toma la mejor similitud contra las muestras guardadas
+    y devuelve la media de esos valores."""
+    mejores = [max(similitud(f, g) for g in guardados) for f in fotogramas]
+    return sum(mejores) / len(mejores), mejores
+
+
+# ----------------------------------------------------------------------------
+# Sesiones y bloqueos (en memoria)
+# ----------------------------------------------------------------------------
+SESIONES = {}   # token -> {"pendiente": usuario|None, "usuario": dict|None, "intentos": int, "registro_inicial": bool}
+BLOQUEOS = {}   # usuario -> timestamp hasta el que está bloqueado
+_bloqueo_lock = threading.Lock()
+
+
+def segundos_bloqueo(usuario):
+    with _bloqueo_lock:
+        hasta = BLOQUEOS.get(usuario, 0)
+        restante = hasta - time.time()
+        if restante <= 0:
+            BLOQUEOS.pop(usuario, None)
+            return 0
+        return int(restante) + 1
+
+
+def bloquear(usuario):
+    with _bloqueo_lock:
+        BLOQUEOS[usuario] = time.time() + BLOQUEO_MINUTOS * 60
+
+
+def cerrar_sesiones_de(usuario):
+    for token, s in list(SESIONES.items()):
+        u = s.get("usuario")
+        if (u and u["usuario"] == usuario) or s.get("pendiente") == usuario:
+            SESIONES.pop(token, None)
 
 
 def guardar_data_url(data_url, carpeta, nombre_base):
     m = re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,(.+)$", data_url or "", re.S)
     if not m:
         return None
-    ext = "jpg" if m.group(1) == "jpeg" else m.group(1)
+    ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
     datos = base64.b64decode(m.group(2))
     nombre = f"{nombre_base}.{ext}"
     with open(os.path.join(carpeta, nombre), "wb") as f:
@@ -183,7 +334,7 @@ class ApiError(Exception):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Tienda/1.0"
+    server_version = "Inventario/2.0"
 
     # --- utilidades -------------------------------------------------------
     def log_message(self, fmt, *args):
@@ -198,7 +349,7 @@ class Handler(BaseHTTPRequestHandler):
         if not crear:
             return None, None
         token = secrets.token_urlsafe(32)
-        SESIONES[token] = {"pendiente": None, "usuario": None, "carrito": {}}
+        SESIONES[token] = {"pendiente": None, "usuario": None, "intentos": 0, "registro_inicial": False}
         self._nueva_cookie = token
         return token, SESIONES[token]
 
@@ -212,20 +363,20 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "Debes iniciar sesión.")
         return u
 
-    def requiere_admin(self):
-        u = self.requiere_login()
-        if not u["es_admin"]:
-            raise ApiError(403, "Solo para administradores.")
-        return u
-
-    def leer_json(self):
+    def _leer_cuerpo(self):
+        """Lee el cuerpo completo al inicio de cada petición a la API. Así, aunque se
+        responda con un error antes de usarlo, la conexión no se corta a medias."""
         largo = int(self.headers.get("Content-Length") or 0)
         if largo > MAX_BODY:
+            self.close_connection = True
             raise ApiError(413, "La solicitud es demasiado grande.")
-        if not largo:
+        self._cuerpo = self.rfile.read(largo) if largo else b""
+
+    def leer_json(self):
+        if not self._cuerpo:
             return {}
         try:
-            return json.loads(self.rfile.read(largo))
+            return json.loads(self._cuerpo)
         except json.JSONDecodeError:
             raise ApiError(400, "JSON inválido.")
 
@@ -268,9 +419,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def despachar(self, metodo):
         self._nueva_cookie = None
+        self._cuerpo = b""
         ruta = unquote(urlparse(self.path).path)
         try:
             if ruta.startswith("/api/"):
+                self._leer_cuerpo()
                 return self.api(metodo, ruta[5:])
             if metodo != "GET":
                 raise ApiError(405, "Método no permitido")
@@ -289,20 +442,20 @@ class Handler(BaseHTTPRequestHandler):
     def api(self, metodo, ruta):
         rutas = [
             ("GET", r"sesion$", self.api_sesion),
-            ("POST", r"registro$", self.api_registro),
             ("POST", r"login$", self.api_login),
+            ("POST", r"registro$", self.api_registro),
+            ("POST", r"registro-inicial$", self.api_registro_inicial),
             ("POST", r"verificar-rostro$", self.api_verificar_rostro),
             ("POST", r"logout$", self.api_logout),
             ("GET", r"productos$", self.api_productos),
-            ("GET", r"carrito$", self.api_carrito),
-            ("POST", r"carrito$", self.api_carrito_actualizar),
-            ("POST", r"checkout$", self.api_checkout),
             ("POST", r"admin/productos$", self.api_admin_crear),
             ("PUT", r"admin/productos/(\d+)$", self.api_admin_editar),
             ("DELETE", r"admin/productos/(\d+)$", self.api_admin_borrar),
             ("GET", r"admin/accesos$", self.api_admin_accesos),
             ("GET", r"admin/usuarios$", self.api_admin_usuarios),
-            ("GET", r"admin/rostro/(\d+)$", self.api_admin_rostro),
+            ("POST", r"admin/usuarios$", self.api_admin_crear_usuario),
+            ("PUT", r"admin/usuarios/(\d+)/estado$", self.api_admin_estado_usuario),
+            ("PUT", r"admin/usuarios/(\d+)/rostro$", self.api_admin_rostro_usuario),
         ]
         for m, patron, fn in rutas:
             r = re.match(patron, ruta)
@@ -313,17 +466,224 @@ class Handler(BaseHTTPRequestHandler):
     # --- autenticación ----------------------------------------------------
     def api_sesion(self):
         _, s = self.sesion()
-        u = s["usuario"] if s else None
-        carrito = sum(s["carrito"].values()) if s else 0
         self.enviar(200, {
             "tienda": NOMBRE_TIENDA,
-            "usuario": u,
+            "usuario": s["usuario"] if s else None,
             "pendiente": s["pendiente"] if s else None,
-            "carrito": carrito,
+            "registro_inicial": bool(s and s.get("registro_inicial")),
+            "intento": (s["intentos"] + 1) if s else 1,
+            "max_intentos": MAX_INTENTOS,
+            "umbral": obtener_umbral(),
+            "min_fotogramas": MIN_FOTOGRAMAS,
+            "muestras_registro": MUESTRAS_REGISTRO,
         })
 
-    def api_registro(self):
+    def api_login(self):
         d = self.leer_json()
+        usuario = (d.get("usuario") or "").strip().lower()
+        password = d.get("password") or ""
+        espera = segundos_bloqueo(usuario)
+        if espera:
+            registrar_acceso(usuario, False, "Intento durante bloqueo temporal")
+            raise ApiError(423, f"Demasiados intentos fallidos. Inténtalo de nuevo en {math.ceil(espera / 60)} min.")
+        with db() as con:
+            fila = con.execute("SELECT * FROM usuarios WHERE usuario=?", (usuario,)).fetchone()
+        if not fila:
+            registrar_acceso(usuario or "(vacío)", False, "Usuario no existe")
+            raise ApiError(401, "Usuario o contraseña incorrectos.")
+        if not check_password(password, fila["password"]):
+            registrar_acceso(usuario, False, "Contraseña incorrecta")
+            raise ApiError(401, "Usuario o contraseña incorrectos.")
+        if not fila["activo"]:
+            registrar_acceso(usuario, False, "Usuario desactivado")
+            raise ApiError(403, "Tu usuario está desactivado. Contacta al administrador.")
+
+        registro_inicial = False
+        if not fila["embeddings"]:
+            if hay_rostros_registrados():
+                registrar_acceso(usuario, False, "Rostro no registrado")
+                raise ApiError(403, "Tu rostro aún no está registrado. Contacta al administrador.")
+            registro_inicial = True  # primer ingreso del sistema: registra su propio rostro
+
+        _, s = self.sesion(crear=True)
+        s.update(pendiente=usuario, usuario=None, intentos=0, registro_inicial=registro_inicial)
+        self.enviar(200, {"ok": True, "paso": "registro-inicial" if registro_inicial else "verificacion"})
+
+    def api_registro_inicial(self):
+        """Primer ingreso: quien entra con contraseña válida registra su rostro,
+        solo mientras ningún usuario activo tenga rostro registrado."""
+        _, s = self.sesion()
+        if not s or not s["pendiente"] or not s.get("registro_inicial"):
+            raise ApiError(400, "No hay un registro inicial pendiente.")
+        if hay_rostros_registrados():
+            s["registro_inicial"] = False
+            raise ApiError(409, "Ya hay rostros registrados. Inicia sesión de nuevo.")
+        d = self.leer_json()
+        emb = validar_embeddings(d.get("embeddings"), MUESTRAS_REGISTRO, MUESTRAS_REGISTRO)
+        if not emb:
+            raise ApiError(400, f"Se necesitan {MUESTRAS_REGISTRO} capturas válidas del rostro.")
+        self._guardar_rostro(s["pendiente"], emb)
+        s["registro_inicial"] = False
+        registrar_acceso(s["pendiente"], True, "Registro facial inicial")
+        self.enviar(200, {"ok": True})
+
+    def api_verificar_rostro(self):
+        inicio = time.perf_counter()
+        _, s = self.sesion()
+        if not s or not s["pendiente"]:
+            raise ApiError(400, "Primero ingresa tu usuario y contraseña.")
+        if s.get("registro_inicial"):
+            raise ApiError(400, "Primero registra tu rostro.")
+        usuario = s["pendiente"]
+        d = self.leer_json()
+        fotogramas = validar_embeddings(d.get("fotogramas"), MIN_FOTOGRAMAS, 30)
+        if not fotogramas:
+            raise ApiError(400, f"Se necesitan al menos {MIN_FOTOGRAMAS} fotogramas con un rostro válido.")
+        try:
+            calidad = max(0.0, min(100.0, float(d.get("calidad") or 0)))
+            tiempo_cliente = max(0, min(120_000, int(d.get("tiempo_ms") or 0)))
+        except (TypeError, ValueError):
+            raise ApiError(400, "Datos de verificación inválidos.")
+
+        with db() as con:
+            f = con.execute("SELECT id, nombre, usuario, genero, es_admin, activo, embeddings "
+                            "FROM usuarios WHERE usuario=?", (usuario,)).fetchone()
+        if not f or not f["activo"] or not f["embeddings"]:
+            s["pendiente"] = None
+            raise ApiError(403, "Tu rostro aún no está registrado. Contacta al administrador.")
+
+        umbral = obtener_umbral()
+        sim, por_fotograma = comparar(fotogramas, json.loads(f["embeddings"]))
+        sim = round(sim, 1)
+        intento = s["intentos"] + 1
+        aprobado = sim >= umbral
+        tiempo_ms = tiempo_cliente + int((time.perf_counter() - inicio) * 1000)
+
+        detalle = "Contraseña + verificación facial" if aprobado else "Similitud por debajo del umbral"
+        registrar_acceso(usuario, aprobado, detalle, similitud=sim, umbral=umbral,
+                         calidad=round(calidad, 1), tiempo_ms=tiempo_ms, intento=intento)
+
+        resultado = {
+            "aprobado": aprobado, "similitud": sim, "umbral": umbral,
+            "calidad": round(calidad, 1), "tiempo_ms": tiempo_ms, "intento": intento,
+            "max_intentos": MAX_INTENTOS, "fotogramas": len(fotogramas),
+            "por_fotograma": [round(x, 1) for x in por_fotograma], "detalle": detalle,
+            "bloqueado": False,
+        }
+        if aprobado:
+            s.update(pendiente=None, intentos=0)
+            s["usuario"] = {"id": f["id"], "nombre": f["nombre"], "usuario": f["usuario"],
+                            "genero": f["genero"]}
+            resultado["usuario"] = s["usuario"]
+        else:
+            s["intentos"] = intento
+            if intento >= MAX_INTENTOS:
+                bloquear(usuario)
+                s.update(pendiente=None, intentos=0)
+                resultado["bloqueado"] = True
+                resultado["bloqueo_minutos"] = BLOQUEO_MINUTOS
+        self.enviar(200, resultado)
+
+    def api_logout(self):
+        token, _ = self.sesion()
+        SESIONES.pop(token, None)
+        self.enviar(200, {"ok": True},
+                    extra={"Set-Cookie": "sid=; Max-Age=0; Path=/"})
+
+    # --- productos --------------------------------------------------------
+    def api_productos(self):
+        self.requiere_login()
+        with db() as con:
+            filas = con.execute("SELECT * FROM productos ORDER BY id").fetchall()
+        self.enviar(200, [dict(f) for f in filas])
+
+    def _validar_producto(self, d):
+        nombre = (d.get("nombre") or "").strip()
+        try:
+            precio = round(float(d.get("precio")), 2)
+            stock = int(d.get("stock"))
+            minimo = int(d.get("stock_minimo", STOCK_MINIMO_POR_DEFECTO))
+        except (TypeError, ValueError):
+            raise ApiError(400, "Precio, stock y stock mínimo deben ser números.")
+        if not nombre or precio < 0 or stock < 0 or minimo < 0:
+            raise ApiError(400, "Revisa nombre, precio, stock y stock mínimo.")
+        imagen = d.get("imagen") or ""
+        if imagen.startswith("data:image/") and not imagen.startswith("data:image/svg"):
+            archivo = guardar_data_url(imagen, UPLOADS, secrets.token_hex(8))
+            if not archivo:
+                raise ApiError(400, "Imagen no válida.")
+            imagen = f"/uploads/{archivo}"
+        elif imagen.startswith("/Imagenes/"):
+            destino = os.path.normpath(os.path.join(WEB, imagen.lstrip("/")))
+            if not destino.startswith(IMAGENES + os.sep) or not os.path.isfile(destino):
+                raise ApiError(400, "No existe esa imagen en la carpeta web/Imagenes.")
+        elif imagen and not re.match(r"^(https?://|/uploads/|data:image/svg)", imagen):
+            raise ApiError(400, "La imagen debe ser /Imagenes/archivo.jpg o una URL http:// o https://")
+        return nombre, precio, stock, minimo, imagen
+
+    def api_admin_crear(self):
+        self.requiere_login()
+        datos = self._validar_producto(self.leer_json())
+        with _db_lock, db() as con:
+            cur = con.execute(
+                "INSERT INTO productos (nombre, precio, stock, stock_minimo, imagen) VALUES (?,?,?,?,?)",
+                datos)
+        self.enviar(201, {"ok": True, "id": cur.lastrowid})
+
+    def api_admin_editar(self, pid):
+        self.requiere_login()
+        nombre, precio, stock, minimo, imagen = self._validar_producto(self.leer_json())
+        with _db_lock, db() as con:
+            if imagen:
+                con.execute("UPDATE productos SET nombre=?, precio=?, stock=?, stock_minimo=?, imagen=? "
+                            "WHERE id=?", (nombre, precio, stock, minimo, imagen, pid))
+            else:
+                con.execute("UPDATE productos SET nombre=?, precio=?, stock=?, stock_minimo=? WHERE id=?",
+                            (nombre, precio, stock, minimo, pid))
+        self.enviar(200, {"ok": True})
+
+    def api_admin_borrar(self, pid):
+        self.requiere_login()
+        with _db_lock, db() as con:
+            con.execute("DELETE FROM productos WHERE id=?", (pid,))
+        self.enviar(200, {"ok": True})
+
+    # --- historial de accesos --------------------------------------------
+    def api_admin_accesos(self):
+        self.requiere_login()
+        with db() as con:
+            filas = con.execute("SELECT * FROM accesos ORDER BY fecha DESC, hora DESC, id DESC LIMIT 500").fetchall()
+        self.enviar(200, [dict(f) for f in filas])
+
+    # --- usuarios ---------------------------------------------------------
+    def _guardar_rostro(self, usuario, embeddings):
+        """Guarda solo los embeddings (vectores numéricos); no se guarda ninguna foto."""
+        with _db_lock, db() as con:
+            con.execute("UPDATE usuarios SET embeddings=? WHERE usuario=?",
+                        (json.dumps(embeddings), usuario))
+
+    def api_admin_usuarios(self):
+        self.requiere_login()
+        with db() as con:
+            filas = con.execute(
+                "SELECT id, nombre, usuario, genero, activo, creado, "
+                "embeddings IS NOT NULL AS tiene_rostro FROM usuarios ORDER BY id").fetchall()
+        yo = self.usuario_actual()["id"]
+        self.enviar(200, [{**dict(f), "soy_yo": f["id"] == yo} for f in filas])
+
+    def api_registro(self):
+        """Registro público desde la pantalla de login (datos + 5 capturas del rostro)."""
+        d = self.leer_json()
+        self._crear_usuario(d)
+        registrar_acceso((d.get("usuario") or "").strip().lower(), True, "Registro de cuenta")
+        self.enviar(201, {"ok": True})
+
+    def api_admin_crear_usuario(self):
+        self.requiere_login()
+        self._crear_usuario(self.leer_json())
+        self.enviar(201, {"ok": True})
+
+    def _crear_usuario(self, d):
         nombre = (d.get("nombre") or "").strip()
         usuario = (d.get("usuario") or "").strip().lower()
         password = d.get("password") or ""
@@ -336,201 +696,45 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "La contraseña debe tener al menos 6 caracteres.")
         if genero not in ("femenino", "masculino"):
             raise ApiError(400, "Selecciona un género.")
+        emb = validar_embeddings(d.get("embeddings"), MUESTRAS_REGISTRO, MUESTRAS_REGISTRO)
+        if not emb:
+            raise ApiError(400, f"Registra el rostro con {MUESTRAS_REGISTRO} capturas válidas.")
         with _db_lock, db() as con:
             if con.execute("SELECT 1 FROM usuarios WHERE usuario=?", (usuario,)).fetchone():
                 raise ApiError(409, "Ese nombre de usuario ya existe.")
-            rostro = guardar_data_url(d.get("rostro"), ROSTROS, usuario)
-            if not rostro:
-                raise ApiError(400, "Debes capturar tu rostro con la cámara.")
             con.execute(
-                "INSERT INTO usuarios (nombre, usuario, password, genero, rostro, creado) "
-                "VALUES (?,?,?,?,?,?)",
-                (nombre, usuario, hash_password(password), genero, rostro, ahora()),
+                "INSERT INTO usuarios (nombre, usuario, password, genero, creado) VALUES (?,?,?,?,?)",
+                (nombre, usuario, hash_password(password), genero, ahora()),
             )
-        self.enviar(201, {"ok": True})
+        self._guardar_rostro(usuario, emb)
 
-    def api_login(self):
-        d = self.leer_json()
-        usuario = (d.get("usuario") or "").strip().lower()
-        password = d.get("password") or ""
-        with db() as con:
-            fila = con.execute("SELECT * FROM usuarios WHERE usuario=?", (usuario,)).fetchone()
-        if not fila:
-            registrar_acceso(usuario or "(vacío)", False, "Usuario no existe")
-            raise ApiError(401, "Usuario o contraseña incorrectos.")
-        if not check_password(password, fila["password"]):
-            registrar_acceso(usuario, False, "Contraseña incorrecta")
-            raise ApiError(401, "Usuario o contraseña incorrectos.")
-        _, s = self.sesion(crear=True)
-        s["pendiente"] = usuario
-        s["usuario"] = None
-        self.enviar(200, {"ok": True, "paso": "verificacion"})
-
-    def api_verificar_rostro(self):
-        _, s = self.sesion()
-        if not s or not s["pendiente"]:
-            raise ApiError(400, "Primero ingresa tu usuario y contraseña.")
-        d = self.leer_json()
-        usuario = s["pendiente"]
-        imagen = d.get("imagen") or ""
-
-        # --- VERIFICACIÓN FACIAL SIMULADA ---------------------------------
-        # Por ahora solo se comprueba que llegó una captura válida de la cámara.
-        # Aquí se integraría un comparador real (p. ej. face_recognition)
-        # contra datos/rostros/<usuario>.jpg.
-        valida = bool(re.match(r"^data:image/(png|jpeg|webp);base64,.{1000,}", imagen, re.S))
-        if not valida:
-            registrar_acceso(usuario, False, "Verificación facial fallida")
-            raise ApiError(401, "No se pudo verificar tu rostro. Inténtalo de nuevo.")
-
-        with db() as con:
-            f = con.execute(
-                "SELECT id, nombre, usuario, genero, es_admin FROM usuarios WHERE usuario=?",
-                (usuario,),
-            ).fetchone()
-        s["pendiente"] = None
-        s["usuario"] = {k: f[k] for k in f.keys()}
-        s["usuario"]["es_admin"] = bool(f["es_admin"])
-        registrar_acceso(usuario, True, "Contraseña + verificación facial")
-        self.enviar(200, {"ok": True, "usuario": s["usuario"]})
-
-    def api_logout(self):
-        token, _ = self.sesion()
-        SESIONES.pop(token, None)
-        self.enviar(200, {"ok": True},
-                    extra={"Set-Cookie": "sid=; Max-Age=0; Path=/"})
-
-    # --- catálogo y carrito ----------------------------------------------
-    def api_productos(self):
-        with db() as con:
-            filas = con.execute("SELECT * FROM productos ORDER BY id").fetchall()
-        self.enviar(200, [dict(f) for f in filas])
-
-    def _carrito_detalle(self, s):
-        items = []
-        total = 0.0
-        if s["carrito"]:
-            with db() as con:
-                for pid, cant in list(s["carrito"].items()):
-                    p = con.execute("SELECT * FROM productos WHERE id=?", (pid,)).fetchone()
-                    if not p:
-                        del s["carrito"][pid]
-                        continue
-                    sub = round(p["precio"] * cant, 2)
-                    total += sub
-                    items.append({**dict(p), "cantidad": cant, "subtotal": sub})
-        return {"items": items, "total": round(total, 2)}
-
-    def api_carrito(self):
-        self.requiere_login()
-        _, s = self.sesion()
-        self.enviar(200, self._carrito_detalle(s))
-
-    def api_carrito_actualizar(self):
-        self.requiere_login()
-        _, s = self.sesion()
-        d = self.leer_json()
-        pid = int(d.get("producto_id", 0))
-        modo = d.get("modo", "sumar")  # "sumar" o "fijar"
-        cant = int(d.get("cantidad", 1))
-        with db() as con:
-            p = con.execute("SELECT * FROM productos WHERE id=?", (pid,)).fetchone()
-        if not p:
-            raise ApiError(404, "Producto no encontrado.")
-        nueva = s["carrito"].get(pid, 0) + cant if modo == "sumar" else cant
-        if nueva > p["stock"]:
-            raise ApiError(400, f"Solo hay {p['stock']} unidades de «{p['nombre']}».")
-        if nueva <= 0:
-            s["carrito"].pop(pid, None)
-        else:
-            s["carrito"][pid] = nueva
-        self.enviar(200, {**self._carrito_detalle(s), "cantidad_total": sum(s["carrito"].values())})
-
-    def api_checkout(self):
-        self.requiere_login()
-        _, s = self.sesion()
-        if not s["carrito"]:
-            raise ApiError(400, "Tu carrito está vacío.")
+    def api_admin_estado_usuario(self, uid):
+        yo = self.requiere_login()
+        activo = 1 if self.leer_json().get("activo") else 0
+        if int(uid) == yo["id"] and not activo:
+            raise ApiError(400, "No puedes desactivar tu propio usuario.")
         with _db_lock, db() as con:
-            for pid, cant in s["carrito"].items():
-                p = con.execute("SELECT nombre, stock FROM productos WHERE id=?", (pid,)).fetchone()
-                if not p or p["stock"] < cant:
-                    raise ApiError(400, f"Stock insuficiente para «{p['nombre'] if p else pid}».")
-            detalle = self._carrito_detalle(s)
-            for pid, cant in s["carrito"].items():
-                con.execute("UPDATE productos SET stock = stock - ? WHERE id=?", (cant, pid))
-        s["carrito"] = {}
-        self.enviar(200, {"ok": True, "total": detalle["total"]})
-
-    # --- administración ---------------------------------------------------
-    def _validar_producto(self, d):
-        nombre = (d.get("nombre") or "").strip()
-        try:
-            precio = round(float(d.get("precio")), 2)
-            stock = int(d.get("stock"))
-        except (TypeError, ValueError):
-            raise ApiError(400, "Precio y stock deben ser números.")
-        if not nombre or precio < 0 or stock < 0:
-            raise ApiError(400, "Revisa nombre, precio y stock.")
-        imagen = d.get("imagen") or ""
-        if imagen.startswith("data:image/") and not imagen.startswith("data:image/svg"):
-            archivo = guardar_data_url(imagen, UPLOADS, secrets.token_hex(8))
-            if not archivo:
-                raise ApiError(400, "Imagen no válida.")
-            imagen = f"/uploads/{archivo}"
-        elif imagen and not re.match(r"^(https?://|/uploads/|data:image/svg)", imagen):
-            raise ApiError(400, "La URL de la imagen debe empezar por http:// o https://")
-        return nombre, precio, stock, imagen
-
-    def api_admin_crear(self):
-        self.requiere_admin()
-        datos = self._validar_producto(self.leer_json())
-        with _db_lock, db() as con:
-            cur = con.execute(
-                "INSERT INTO productos (nombre, precio, stock, imagen) VALUES (?,?,?,?)", datos)
-        self.enviar(201, {"ok": True, "id": cur.lastrowid})
-
-    def api_admin_editar(self, pid):
-        self.requiere_admin()
-        nombre, precio, stock, imagen = self._validar_producto(self.leer_json())
-        with _db_lock, db() as con:
-            if imagen:
-                con.execute("UPDATE productos SET nombre=?, precio=?, stock=?, imagen=? WHERE id=?",
-                            (nombre, precio, stock, imagen, pid))
-            else:
-                con.execute("UPDATE productos SET nombre=?, precio=?, stock=? WHERE id=?",
-                            (nombre, precio, stock, pid))
+            f = con.execute("SELECT usuario FROM usuarios WHERE id=?", (uid,)).fetchone()
+            if not f:
+                raise ApiError(404, "Usuario no encontrado.")
+            con.execute("UPDATE usuarios SET activo=? WHERE id=?", (activo, uid))
+        if not activo:
+            cerrar_sesiones_de(f["usuario"])
         self.enviar(200, {"ok": True})
 
-    def api_admin_borrar(self, pid):
-        self.requiere_admin()
-        with _db_lock, db() as con:
-            con.execute("DELETE FROM productos WHERE id=?", (pid,))
-        for s in SESIONES.values():
-            s["carrito"].pop(int(pid), None)
+    def api_admin_rostro_usuario(self, uid):
+        self.requiere_login()
+        d = self.leer_json()
+        emb = validar_embeddings(d.get("embeddings"), MUESTRAS_REGISTRO, MUESTRAS_REGISTRO)
+        if not emb:
+            raise ApiError(400, f"Registra el rostro con {MUESTRAS_REGISTRO} capturas válidas.")
+        with db() as con:
+            f = con.execute("SELECT usuario FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if not f:
+            raise ApiError(404, "Usuario no encontrado.")
+        self._guardar_rostro(f["usuario"], emb)
         self.enviar(200, {"ok": True})
 
-    def api_admin_accesos(self):
-        self.requiere_admin()
-        with db() as con:
-            filas = con.execute("SELECT * FROM accesos ORDER BY id DESC LIMIT 500").fetchall()
-        self.enviar(200, [dict(f) for f in filas])
-
-    def api_admin_usuarios(self):
-        self.requiere_admin()
-        with db() as con:
-            filas = con.execute(
-                "SELECT id, nombre, usuario, genero, es_admin, creado, rostro IS NOT NULL AS tiene_rostro "
-                "FROM usuarios ORDER BY id").fetchall()
-        self.enviar(200, [dict(f) for f in filas])
-
-    def api_admin_rostro(self, uid):
-        self.requiere_admin()
-        with db() as con:
-            f = con.execute("SELECT rostro FROM usuarios WHERE id=?", (uid,)).fetchone()
-        if not f or not f["rostro"]:
-            raise ApiError(404, "Sin rostro registrado.")
-        self.archivo(os.path.join(ROSTROS, f["rostro"]))
 
 
 def main():
@@ -540,8 +744,10 @@ def main():
             flujo.reconfigure(encoding="utf-8", errors="replace")
     init_db()
     servidor = ThreadingHTTPServer(("127.0.0.1", PUERTO), Handler)
-    print(f"🛍️  {NOMBRE_TIENDA} en http://localhost:{PUERTO}  (Ctrl+C para detener)")
-    print("    Admin por defecto: admin / admin123")
+    print(f"{NOMBRE_TIENDA} — inventario en http://localhost:{PUERTO}  (Ctrl+C para detener)")
+    print("    Usuario inicial: admin / admin123")
+    if not hay_rostros_registrados():
+        print("    Primer ingreso: el sistema te pedirá registrar tu rostro.")
     print(f"    Base de datos: {DB_PATH}")
     if os.environ.get("ABRIR_NAVEGADOR", "1") == "1":
         threading.Timer(1.0, webbrowser.open, args=[f"http://localhost:{PUERTO}"]).start()

@@ -3,141 +3,325 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administración · {tienda}</title>
+  <title>Inventario · {tienda}</title>
   <link rel="stylesheet" href="/css/estilos.css">
 </head>
 <body>
-  <header class="cabecera"><div class="contenedor"><a href="/" class="logo"><span class="marca">🛍️</span><span data-tienda></span></a><nav class="nav"></nav></div></header>
+  <div class="app">
+    <!-- Menú lateral -->
+    <aside class="lateral">
+      <span class="logo" data-tienda></span>
+      <p class="rotulo-menu">Módulos</p>
+      <nav class="menu-lateral" aria-label="Módulos">
+        <button data-modulo="productos"><i data-icono="caja"></i> Productos</button>
+        <button data-modulo="usuarios"><i data-icono="usuarios"></i> Usuarios</button>
+        <button data-modulo="accesos"><i data-icono="historial"></i> Historial de accesos</button>
+      </nav>
+      <div class="lateral-pie">Acceso protegido con contraseña y verificación facial.</div>
+    </aside>
 
-  <main><div class="contenedor">
-    <h1>Panel de administración</h1>
-    <p style="color:var(--suave);margin-top:0">Gestiona el catálogo y revisa los accesos a la tienda.</p>
-
-    <div class="estadisticas">
-      <div class="tarjeta"><div class="valor" id="e-productos">–</div><div class="rotulo">Productos</div></div>
-      <div class="tarjeta"><div class="valor" id="e-agotados">–</div><div class="rotulo">Agotados</div></div>
-      <div class="tarjeta"><div class="valor" id="e-usuarios">–</div><div class="rotulo">Usuarios registrados</div></div>
-      <div class="tarjeta"><div class="valor" id="e-fallidos">–</div><div class="rotulo">Accesos fallidos</div></div>
-    </div>
-
-    <div class="pestanas">
-      <button class="activa" data-tab="productos">Productos</button>
-      <button data-tab="accesos">Historial de accesos</button>
-      <button data-tab="usuarios">Usuarios</button>
-    </div>
-
-    <section class="panel-tab activo" id="tab-productos">
-      <div class="barra">
-        <input type="search" id="buscar" placeholder="Buscar producto…">
-        <button class="btn" id="nuevo">+ Nuevo producto</button>
+    <!-- Cabecera -->
+    <header class="app-cabecera">
+      <span class="titulo-modulo" id="titulo-modulo">Productos</span>
+      <div class="usuario-actual">
+        <span class="nombre">Hola, <b id="nombre-usuario"></b></span>
+        <button class="btn-salir" id="salir"><i data-icono="salir"></i> Salir</button>
       </div>
-      <div class="tarjeta tabla-envoltura" style="padding:.5rem 1rem">
-        <table>
-          <thead><tr><th>Imagen</th><th>Nombre</th><th>Precio</th><th>Stock</th><th></th></tr></thead>
-          <tbody id="t-productos"></tbody>
-        </table>
-      </div>
-    </section>
+    </header>
 
-    <section class="panel-tab" id="tab-accesos">
-      <div class="barra">
-        <select id="filtro-resultado">
-          <option value="">Todos los resultados</option>
-          <option value="Exitoso">Exitosos</option>
-          <option value="Fallido">Fallidos</option>
-        </select>
-        <button class="btn secundario" id="recargar-accesos">↻ Actualizar</button>
-      </div>
-      <div class="tarjeta tabla-envoltura" style="padding:.5rem 1rem">
-        <table>
-          <thead><tr><th>Usuario</th><th>Fecha</th><th>Hora</th><th>Resultado</th><th>Detalle</th></tr></thead>
-          <tbody id="t-accesos"></tbody>
-        </table>
-      </div>
-    </section>
+    <main class="app-contenido">
+      <!-- ===================== PRODUCTOS ===================== -->
+      <section class="modulo" id="mod-productos">
+        <div class="encabezado-modulo">
+          <div><span class="antetitulo">Inventario</span><h1>Productos</h1><p>Catálogo, precios y niveles de stock.</p></div>
+          <button class="btn" id="nuevo-producto"><i data-icono="mas"></i> Nuevo producto</button>
+        </div>
 
-    <section class="panel-tab" id="tab-usuarios">
-      <div class="tarjeta tabla-envoltura" style="padding:.5rem 1rem">
-        <table>
-          <thead><tr><th>Rostro</th><th>Nombre</th><th>Usuario</th><th>Género</th><th>Rol</th><th>Registro</th></tr></thead>
-          <tbody id="t-usuarios"></tbody>
-        </table>
-      </div>
-    </section>
-  </div></main>
+        <div class="estadisticas">
+          <div class="tarjeta estadistica"><div><div class="valor" id="e-productos">–</div><div class="rotulo">Productos</div></div><i data-icono="caja"></i></div>
+          <div class="tarjeta estadistica alerta"><div><div class="valor" id="e-bajo">–</div><div class="rotulo">Stock bajo</div></div><i data-icono="alerta"></i></div>
+          <div class="tarjeta estadistica alerta"><div><div class="valor" id="e-agotados">–</div><div class="rotulo">Agotados</div></div><i data-icono="cruz"></i></div>
+          <div class="tarjeta estadistica destacada"><div><div class="valor" id="e-valor">–</div><div class="rotulo">Valor del inventario</div></div><i data-icono="moneda"></i></div>
+        </div>
 
-  <div class="modal" id="modal">
+        <div class="barra">
+          <div class="barra-grupo">
+            <label class="buscador"><i data-icono="buscar"></i><input type="search" id="buscar-producto" placeholder="Buscar producto…" aria-label="Buscar producto"></label>
+            <div class="pildoras" id="filtros"></div>
+          </div>
+          <div class="selector-vista" role="group" aria-label="Tipo de vista">
+            <button data-vista="catalogo" aria-pressed="true"><i data-icono="cuadricula"></i> Vista catálogo</button>
+            <button data-vista="tabla" aria-pressed="false"><i data-icono="lista"></i> Vista tabla</button>
+          </div>
+        </div>
+
+        <div class="catalogo" id="vista-catalogo"></div>
+        <div class="tarjeta tabla-envoltura" id="vista-tabla" hidden>
+          <table>
+            <thead><tr><th>Imagen</th><th>Producto</th><th class="num">Precio</th><th class="num">Stock</th><th class="num">Mínimo</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="t-productos"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===================== USUARIOS ===================== -->
+      <section class="modulo" id="mod-usuarios">
+        <div class="encabezado-modulo">
+          <div><span class="antetitulo">Accesos</span><h1>Usuarios</h1><p>Solo los usuarios activos y con rostro registrado pueden ingresar.</p></div>
+          <button class="btn" id="nuevo-usuario"><i data-icono="mas"></i> Nuevo usuario</button>
+        </div>
+        <div class="estadisticas">
+          <div class="tarjeta estadistica"><div><div class="valor" id="e-usuarios">–</div><div class="rotulo">Usuarios</div></div><i data-icono="usuarios"></i></div>
+          <div class="tarjeta estadistica"><div><div class="valor" id="e-activos">–</div><div class="rotulo">Activos</div></div><i data-icono="check"></i></div>
+          <div class="tarjeta estadistica" id="tarjeta-sin-rostro"><div><div class="valor" id="e-sin-rostro">–</div><div class="rotulo">Sin rostro registrado</div></div><i data-icono="rostro"></i></div>
+        </div>
+        <div class="tarjeta tabla-envoltura">
+          <table>
+            <thead><tr><th>Usuario</th><th>Género</th><th>Rostro</th><th>Estado</th><th>Creado</th><th></th></tr></thead>
+            <tbody id="t-usuarios"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===================== HISTORIAL ===================== -->
+      <section class="modulo" id="mod-accesos">
+        <div class="encabezado-modulo">
+          <div><span class="antetitulo">Seguridad</span><h1>Historial de accesos</h1><p>Cada intento de ingreso, con sus métricas de verificación facial.</p></div>
+          <button class="btn secundario" id="recargar-accesos"><i data-icono="recargar"></i> Actualizar</button>
+        </div>
+        <div class="barra">
+          <div class="barra-grupo">
+            <label class="buscador"><i data-icono="buscar"></i><input type="search" id="buscar-acceso" placeholder="Buscar usuario…" aria-label="Buscar usuario"></label>
+            <select id="filtro-resultado" aria-label="Filtrar por resultado">
+              <option value="">Todos los resultados</option>
+              <option value="Exitoso">Exitosos</option>
+              <option value="Fallido">Fallidos</option>
+            </select>
+          </div>
+        </div>
+        <div class="tarjeta tabla-envoltura">
+          <table>
+            <thead><tr><th>Usuario</th><th>Fecha</th><th>Hora</th><th>Resultado</th><th class="num">Similitud</th><th class="num">Umbral</th><th class="num">Calidad</th><th class="num">Tiempo</th><th class="num">Intento</th><th>Detalle</th></tr></thead>
+            <tbody id="t-accesos"></tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Modal: producto -->
+  <div class="modal" id="modal-producto">
     <form class="tarjeta" id="form-producto">
-      <h2 id="modal-titulo">Nuevo producto</h2>
+      <h2 id="modal-producto-titulo">Nuevo producto</h2>
       <img class="vista-previa" id="vista" alt="">
       <div class="campo"><label for="p-imagen">Imagen (archivo)</label><input type="file" id="p-imagen" accept="image/png,image/jpeg,image/webp,image/gif"></div>
-      <div class="campo"><label for="p-url">…o URL de imagen</label><input type="url" id="p-url" placeholder="https://…"></div>
+      <div class="campo"><label for="p-url">…o ruta / URL de imagen</label><input type="text" id="p-url" placeholder="/Imagenes/camiseta.jpg  o  https://…"></div>
       <div class="campo"><label for="p-nombre">Nombre</label><input id="p-nombre" required maxlength="80"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem">
-        <div class="campo"><label for="p-precio">Precio (€)</label><input id="p-precio" type="number" min="0" step="0.01" required></div>
+      <div class="fila-3">
+        <div class="campo"><label for="p-precio">Precio (S/)</label><input id="p-precio" type="number" min="0" step="0.01" required></div>
         <div class="campo"><label for="p-stock">Stock</label><input id="p-stock" type="number" min="0" step="1" required></div>
+        <div class="campo"><label for="p-minimo">Stock mínimo</label><input id="p-minimo" type="number" min="0" step="1" required value="5"></div>
       </div>
       <div class="fila-botones">
-        <button type="button" class="btn secundario" id="cancelar">Cancelar</button>
+        <button type="button" class="btn secundario" data-cerrar>Cancelar</button>
         <button type="submit" class="btn">Guardar</button>
       </div>
     </form>
   </div>
 
-  <footer class="pie">© <span data-tienda></span> · Tienda en línea</footer>
+  <!-- Modal: nuevo usuario / registrar rostro -->
+  <div class="modal" id="modal-usuario">
+    <form class="tarjeta ancha" id="form-usuario">
+      <h2 id="modal-usuario-titulo">Nuevo usuario</h2>
+      <div class="mensaje" id="msg-usuario" role="alert"></div>
+      <div class="rejilla-usuario">
+        <div id="campos-usuario">
+          <div class="campo"><label for="u-nombre">Nombre completo</label><input id="u-nombre" required maxlength="60"></div>
+          <div class="campo"><label for="u-usuario">Usuario</label><input id="u-usuario" required pattern="[A-Za-z0-9_.]{3,30}" title="De 3 a 30 caracteres: letras, números, _ o ." autocomplete="off"></div>
+          <div class="fila-2">
+            <div class="campo"><label for="u-password">Contraseña</label><input id="u-password" type="password" required minlength="6" autocomplete="new-password"></div>
+            <div class="campo"><label for="u-password2">Repetir contraseña</label><input id="u-password2" type="password" required minlength="6" autocomplete="new-password"></div>
+          </div>
+          <div class="campo">
+            <span class="rotulo-campo">Género</span>
+            <div class="opciones">
+              <label><input type="radio" name="genero" value="femenino" required> Femenino</label>
+              <label><input type="radio" name="genero" value="masculino"> Masculino</label>
+            </div>
+          </div>
+          <p class="nota">El rostro se registra con 5 fotos guiadas. Cada foto se valida: un solo rostro, centrado, de tamaño suficiente y con buena luz.</p>
+        </div>
+        <div>
+          <div class="campo" style="margin-bottom:.5rem"><span class="rotulo-campo">Registro facial</span></div>
+          <div id="registro-usuario"></div>
+        </div>
+      </div>
+      <div class="fila-botones">
+        <button type="button" class="btn secundario" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="guardar-usuario" disabled>Guardar</button>
+      </div>
+    </form>
+  </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"
+          integrity="sha384-M5nePoB6/w/a9JhtegEibSLGiJy/+QMZZMfvcxjWVCQW/HPwrQ7i21V/Px/8AyVA" crossorigin="anonymous"></script>
   <script src="/js/app.js"></script>
+  <script src="/js/rostro.js"></script>
   <script>
-    let productos = [], accesos = [], editando = null, imagenNueva = "";
     const $ = (id) => document.getElementById(id);
+    const fecha = (iso) => iso.split("-").reverse().join("/");
+    let productos = [], usuarios = [], accesos = [];
+    let filtroCat = "Todas";
+    let vista = localStorage.getItem("vista-productos") || "catalogo";
+    const cargados = {};
 
-    // ---------- Pestañas ----------
-    document.querySelectorAll(".pestanas button").forEach((b) => b.addEventListener("click", () => {
-      document.querySelectorAll(".pestanas button").forEach((x) => x.classList.toggle("activa", x === b));
-      document.querySelectorAll(".panel-tab").forEach((p) => p.classList.toggle("activo", p.id === `tab-${b.dataset.tab}`));
-      if (b.dataset.tab === "accesos") cargarAccesos();
-    }));
+    document.querySelectorAll("i[data-icono]").forEach((i) => (i.outerHTML = App.icono(i.dataset.icono)));
 
-    // ---------- Productos ----------
+    // ---------------------------------------------------------------- Navegación
+    const MODULOS = { productos: "Productos", usuarios: "Usuarios", accesos: "Historial de accesos" };
+    const CARGAS = { productos: cargarProductos, usuarios: cargarUsuarios, accesos: cargarAccesos };
+
+    function abrirModulo(nombre) {
+      if (!MODULOS[nombre]) nombre = "productos";
+      document.querySelectorAll(".menu-lateral button").forEach((b) => {
+        const on = b.dataset.modulo === nombre;
+        b.classList.toggle("activo", on);
+        b.setAttribute("aria-current", on ? "page" : "false");
+      });
+      document.querySelectorAll(".modulo").forEach((m) => m.classList.toggle("activo", m.id === `mod-${nombre}`));
+      $("titulo-modulo").textContent = MODULOS[nombre];
+      if (location.hash !== `#${nombre}`) history.replaceState(null, "", `#${nombre}`);
+      if (!cargados[nombre]) { cargados[nombre] = true; CARGAS[nombre]().catch((e) => App.toast(e.message, "error")); }
+    }
+    document.querySelector(".menu-lateral").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-modulo]");
+      if (b) abrirModulo(b.dataset.modulo);
+    });
+
+    $("salir").addEventListener("click", async () => {
+      await App.api("logout", { method: "POST" });
+      location.href = "/login";
+    });
+
+    // Modales
+    function abrirModal(id) { $(id).classList.add("abierto"); }
+    function cerrarModal(id) {
+      $(id).classList.remove("abierto");
+      if (id === "modal-usuario") registro?.detener();
+    }
+    document.querySelectorAll(".modal").forEach((m) => {
+      m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-cerrar]")) cerrarModal(m.id); });
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.querySelectorAll(".modal.abierto").forEach((m) => cerrarModal(m.id));
+    });
+
+    // ---------------------------------------------------------------- Productos
     async function cargarProductos() {
       productos = await App.api("productos");
+      const est = productos.map(App.estadoStock);
       $("e-productos").textContent = productos.length;
-      $("e-agotados").textContent = productos.filter((p) => p.stock <= 0).length;
+      $("e-bajo").textContent = est.filter((e) => e.clase === "bajo").length;
+      $("e-agotados").textContent = est.filter((e) => e.clase === "agotado").length;
+      $("e-valor").textContent = App.dinero(productos.reduce((s, p) => s + p.precio * p.stock, 0));
+      pintarFiltros();
       pintarProductos();
     }
 
-    function pintarProductos() {
-      const q = $("buscar").value.trim().toLowerCase();
-      const lista = productos.filter((p) => p.nombre.toLowerCase().includes(q));
-      $("t-productos").innerHTML = lista.length ? lista.map((p) => `
-        <tr>
-          <td><img class="mini" src="${App.esc(App.imagenProducto(p))}" alt=""></td>
-          <td><b>${App.esc(p.nombre)}</b></td>
-          <td>${App.dinero(p.precio)}</td>
-          <td><span class="etiqueta ${p.stock <= 0 ? "fallo" : p.stock <= 5 ? "neutra" : "exito"}">${p.stock}</span></td>
-          <td><div class="acciones" style="justify-content:flex-end">
-            <button class="btn secundario chico" data-editar="${p.id}">Editar</button>
-            <button class="btn peligro chico" data-borrar="${p.id}">Eliminar</button>
-          </div></td>
-        </tr>`).join("") : '<tr><td colspan="5" class="vacio">Sin productos.</td></tr>';
+    function pintarFiltros() {
+      const presentes = new Set(productos.map((p) => App.categoria(p)));
+      const cats = ["Todas", ...App.CATEGORIAS.map(([n]) => n).filter((n) => presentes.has(n))];
+      if (presentes.has("Otros")) cats.push("Otros");
+      $("filtros").innerHTML = cats.map((c) =>
+        `<button class="pildora ${c === filtroCat ? "activa" : ""}" data-filtro="${c}" aria-pressed="${c === filtroCat}">${c}</button>`).join("");
     }
 
-    function abrirModal(p = null) {
+    function stockTexto(p) {
+      return `${p.stock} unid. · mín. ${p.stock_minimo}`;
+    }
+
+    function pintarProductos() {
+      const q = $("buscar-producto").value.trim().toLowerCase();
+      const lista = productos.filter((p) =>
+        p.nombre.toLowerCase().includes(q) && (filtroCat === "Todas" || App.categoria(p) === filtroCat));
+      const vacio = '<div class="vacio" style="grid-column:1/-1">No se encontraron productos.</div>';
+
+      $("vista-catalogo").innerHTML = lista.length ? lista.map((p, i) => {
+        const e = App.estadoStock(p);
+        return `
+          <article class="producto" style="animation-delay:${Math.min(i, 10) * 40}ms">
+            <div class="producto-imagen">
+              <img src="${App.esc(App.imagenProducto(p))}" alt="${App.esc(p.nombre)}" loading="lazy">
+              <span class="insignia ${e.clase}">${e.texto}</span>
+              <div class="producto-acciones">
+                <button class="icono-btn" data-editar="${p.id}" aria-label="Editar ${App.esc(p.nombre)}" title="Editar">${App.icono("editar")}</button>
+                <button class="icono-btn peligro" data-borrar="${p.id}" aria-label="Eliminar ${App.esc(p.nombre)}" title="Eliminar">${App.icono("basura")}</button>
+              </div>
+            </div>
+            <div class="producto-info">
+              <span class="producto-categoria">${App.esc(App.categoria(p))}</span>
+              <h3>${App.esc(p.nombre)}</h3>
+              <div class="producto-fila"><span class="precio">${App.dinero(p.precio)}</span><span class="stock-texto">${stockTexto(p)}</span></div>
+            </div>
+          </article>`;
+      }).join("") : vacio;
+
+      $("t-productos").innerHTML = lista.length ? lista.map((p) => {
+        const e = App.estadoStock(p);
+        return `
+          <tr>
+            <td><img class="mini" src="${App.esc(App.imagenProducto(p))}" alt=""></td>
+            <td><b>${App.esc(p.nombre)}</b><div class="producto-categoria">${App.esc(App.categoria(p))}</div></td>
+            <td class="num">${App.dinero(p.precio)}</td>
+            <td class="num">${p.stock}</td>
+            <td class="num">${p.stock_minimo}</td>
+            <td><span class="insignia ${e.clase}">${e.texto}</span></td>
+            <td><div class="acciones">
+              <button class="btn secundario chico" data-editar="${p.id}">Editar</button>
+              <button class="btn peligro chico" data-borrar="${p.id}">Eliminar</button>
+            </div></td>
+          </tr>`;
+      }).join("") : '<tr><td colspan="7" class="vacio">No se encontraron productos.</td></tr>';
+    }
+
+    function cambiarVista(v) {
+      vista = v;
+      localStorage.setItem("vista-productos", v);
+      document.querySelectorAll("[data-vista]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.vista === v));
+      $("vista-catalogo").hidden = v !== "catalogo";
+      $("vista-tabla").hidden = v !== "tabla";
+    }
+    document.querySelector(".selector-vista").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-vista]");
+      if (b) cambiarVista(b.dataset.vista);
+    });
+    $("filtros").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-filtro]");
+      if (!b) return;
+      filtroCat = b.dataset.filtro;
+      pintarFiltros();
+      pintarProductos();
+    });
+    $("buscar-producto").addEventListener("input", pintarProductos);
+
+    let editando = null, imagenNueva = "";
+    function abrirProducto(p = null) {
       editando = p;
       imagenNueva = "";
       $("form-producto").reset();
-      $("modal-titulo").textContent = p ? "Editar producto" : "Nuevo producto";
+      $("modal-producto-titulo").textContent = p ? "Editar producto" : "Nuevo producto";
       $("vista").src = App.imagenProducto(p || {});
       if (p) {
         $("p-nombre").value = p.nombre;
         $("p-precio").value = p.precio;
         $("p-stock").value = p.stock;
+        $("p-minimo").value = p.stock_minimo;
       }
-      $("modal").classList.add("abierto");
+      abrirModal("modal-producto");
       $("p-nombre").focus();
     }
-    const cerrarModal = () => $("modal").classList.remove("abierto");
-
+    $("nuevo-producto").addEventListener("click", () => abrirProducto());
     $("p-imagen").addEventListener("change", (e) => {
       const f = e.target.files[0];
       if (!f) return;
@@ -149,26 +333,24 @@
     $("p-url").addEventListener("input", (e) => {
       if (e.target.value) { imagenNueva = e.target.value; $("vista").src = imagenNueva; }
     });
-
     $("form-producto").addEventListener("submit", async (e) => {
       e.preventDefault();
       const body = {
-        nombre: $("p-nombre").value, precio: $("p-precio").value,
-        stock: $("p-stock").value, imagen: imagenNueva,
+        nombre: $("p-nombre").value, precio: $("p-precio").value, stock: $("p-stock").value,
+        stock_minimo: $("p-minimo").value, imagen: imagenNueva,
       };
       try {
         if (editando) await App.api(`admin/productos/${editando.id}`, { method: "PUT", body });
         else await App.api("admin/productos", { method: "POST", body });
-        cerrarModal();
+        cerrarModal("modal-producto");
         App.toast(editando ? "Producto actualizado ✓" : "Producto creado ✓");
         cargarProductos();
       } catch (err) { App.toast(err.message, "error"); }
     });
-
-    $("t-productos").addEventListener("click", async (e) => {
+    $("mod-productos").addEventListener("click", async (e) => {
       const ed = e.target.closest("[data-editar]");
       const bo = e.target.closest("[data-borrar]");
-      if (ed) abrirModal(productos.find((p) => p.id === +ed.dataset.editar));
+      if (ed) abrirProducto(productos.find((p) => p.id === +ed.dataset.editar));
       if (bo) {
         const p = productos.find((x) => x.id === +bo.dataset.borrar);
         if (!confirm(`¿Eliminar «${p.nombre}»?`)) return;
@@ -177,51 +359,134 @@
       }
     });
 
-    $("nuevo").addEventListener("click", () => abrirModal());
-    $("cancelar").addEventListener("click", cerrarModal);
-    $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") cerrarModal(); });
-    $("buscar").addEventListener("input", pintarProductos);
+    // ---------------------------------------------------------------- Usuarios
+    let registro = null, modoUsuario = "nuevo", usuarioRostro = null;
 
-    // ---------- Accesos ----------
+    async function cargarUsuarios() {
+      usuarios = await App.api("admin/usuarios");
+      const sinRostro = usuarios.filter((u) => !u.tiene_rostro).length;
+      $("e-usuarios").textContent = usuarios.length;
+      $("e-activos").textContent = usuarios.filter((u) => u.activo).length;
+      $("e-sin-rostro").textContent = sinRostro;
+      $("tarjeta-sin-rostro").classList.toggle("alerta", sinRostro > 0);
+      $("t-usuarios").innerHTML = usuarios.map((u) => `
+        <tr>
+          <td><b>${App.esc(u.nombre)}</b>${u.soy_yo ? ' <span class="insignia info">Tú</span>' : ""}<div class="texto-2">@${App.esc(u.usuario)}</div></td>
+          <td>${u.genero === "femenino" ? "Femenino" : "Masculino"}</td>
+          <td>${u.tiene_rostro ? '<span class="insignia info">5 muestras</span>' : '<span class="insignia bajo">Sin registrar</span>'}</td>
+          <td><label class="interruptor"><input type="checkbox" data-estado="${u.id}" ${u.activo ? "checked" : ""} ${u.soy_yo ? 'disabled title="No puedes desactivar tu propio usuario"' : ""}>
+            <span>${u.activo ? "Activo" : "Inactivo"}</span></label></td>
+          <td class="texto-2">${App.esc(new Date(u.creado).toLocaleDateString("es-PE"))}</td>
+          <td><div class="acciones"><button class="btn ${u.tiene_rostro ? "secundario" : "accion"} chico" data-rostro="${u.id}">
+            ${u.tiene_rostro ? "Actualizar rostro" : "Registrar rostro"}</button></div></td>
+        </tr>`).join("");
+    }
+
+    function nuevoRegistro() {
+      registro?.detener();
+      registro = new RegistroFacial($("registro-usuario"));
+      registro.el.addEventListener("cambio", validarFormUsuario);
+    }
+    function validarFormUsuario() {
+      $("guardar-usuario").disabled = !registro?.completo();
+    }
+
+    function abrirUsuario(modo, u = null) {
+      modoUsuario = modo;
+      usuarioRostro = u;
+      $("form-usuario").reset();
+      $("msg-usuario").className = "mensaje";
+      const nuevo = modo === "nuevo";
+      $("campos-usuario").hidden = !nuevo;
+      $("campos-usuario").querySelectorAll("input").forEach((i) => (i.disabled = !nuevo));
+      $("modal-usuario-titulo").textContent = nuevo ? "Nuevo usuario" : `Rostro de ${u.nombre}`;
+      $("form-usuario").querySelector(".rejilla-usuario").style.gridTemplateColumns = nuevo ? "" : "minmax(0, 1fr)";
+      nuevoRegistro();
+      validarFormUsuario();
+      abrirModal("modal-usuario");
+    }
+    $("nuevo-usuario").addEventListener("click", () => abrirUsuario("nuevo"));
+
+    $("form-usuario").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = $("msg-usuario");
+      const v = (id) => $(id).value;
+      if (!registro.completo()) return App.mensaje(msg, "Completa las 5 capturas del rostro.");
+      const btn = $("guardar-usuario");
+      btn.disabled = true;
+      try {
+        if (modoUsuario === "nuevo") {
+          if (v("u-password") !== v("u-password2")) { btn.disabled = false; return App.mensaje(msg, "Las contraseñas no coinciden."); }
+          await App.api("admin/usuarios", { method: "POST", body: {
+            nombre: v("u-nombre"), usuario: v("u-usuario"), password: v("u-password"),
+            genero: document.querySelector("input[name=genero]:checked")?.value, ...registro.datos(),
+          }});
+          App.toast("Usuario creado ✓");
+        } else {
+          await App.api(`admin/usuarios/${usuarioRostro.id}/rostro`, { method: "PUT", body: registro.datos() });
+          App.toast("Rostro registrado ✓");
+        }
+        cerrarModal("modal-usuario");
+        cargarUsuarios();
+      } catch (err) {
+        App.mensaje(msg, err.message);
+        btn.disabled = false;
+      }
+    });
+
+    $("t-usuarios").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-rostro]");
+      if (b) abrirUsuario("rostro", usuarios.find((u) => u.id === +b.dataset.rostro));
+    });
+    $("t-usuarios").addEventListener("change", async (e) => {
+      const c = e.target.closest("[data-estado]");
+      if (!c) return;
+      const u = usuarios.find((x) => x.id === +c.dataset.estado);
+      if (!c.checked && !confirm(`¿Desactivar a «${u.nombre}»? No podrá ingresar hasta que lo actives de nuevo.`)) {
+        c.checked = true;
+        return;
+      }
+      try {
+        await App.api(`admin/usuarios/${u.id}/estado`, { method: "PUT", body: { activo: c.checked } });
+        App.toast(c.checked ? `${u.nombre} activado ✓` : `${u.nombre} desactivado`);
+        cargarUsuarios();
+      } catch (err) { c.checked = !c.checked; App.toast(err.message, "error"); }
+    });
+
+    // ---------------------------------------------------------------- Historial
     async function cargarAccesos() {
       accesos = await App.api("admin/accesos");
-      $("e-fallidos").textContent = accesos.filter((a) => a.resultado === "Fallido").length;
       pintarAccesos();
     }
     function pintarAccesos() {
       const f = $("filtro-resultado").value;
-      const lista = accesos.filter((a) => !f || a.resultado === f);
+      const q = $("buscar-acceso").value.trim().toLowerCase();
+      const lista = accesos.filter((a) => (!f || a.resultado === f) && a.usuario.toLowerCase().includes(q));
       $("t-accesos").innerHTML = lista.length ? lista.map((a) => `
         <tr>
           <td><b>${App.esc(a.usuario)}</b></td>
-          <td>${App.esc(a.fecha.split("-").reverse().join("/"))}</td>
+          <td>${App.esc(fecha(a.fecha))}</td>
           <td>${App.esc(a.hora)}</td>
-          <td><span class="etiqueta ${a.resultado === "Exitoso" ? "exito" : "fallo"}">${App.esc(a.resultado)}</span></td>
-          <td style="color:var(--suave)">${App.esc(a.detalle || "")}</td>
-        </tr>`).join("") : '<tr><td colspan="5" class="vacio">Sin registros.</td></tr>';
+          <td><span class="insignia ${a.resultado === "Exitoso" ? "exito" : "fallo"}">${App.esc(a.resultado)}</span></td>
+          <td class="num">${App.pct(a.similitud)}</td>
+          <td class="num">${App.pct(a.umbral, 0)}</td>
+          <td class="num">${App.pct(a.calidad, 0)}</td>
+          <td class="num">${a.tiempo_ms == null ? "—" : a.tiempo_ms.toLocaleString("es-PE") + " ms"}</td>
+          <td class="num">${a.intento ?? "—"}</td>
+          <td class="texto-2">${App.esc(a.detalle || "")}</td>
+        </tr>`).join("") : '<tr><td colspan="10" class="vacio">Sin registros.</td></tr>';
     }
     $("filtro-resultado").addEventListener("change", pintarAccesos);
-    $("recargar-accesos").addEventListener("click", cargarAccesos);
+    $("buscar-acceso").addEventListener("input", pintarAccesos);
+    $("recargar-accesos").addEventListener("click", () => cargarAccesos().catch((e) => App.toast(e.message, "error")));
 
-    // ---------- Usuarios ----------
-    async function cargarUsuarios() {
-      const us = await App.api("admin/usuarios");
-      $("e-usuarios").textContent = us.length;
-      $("t-usuarios").innerHTML = us.map((u) => `
-        <tr>
-          <td>${u.tiene_rostro ? `<img class="rostro" src="/api/admin/rostro/${u.id}" alt="">` : '<span style="color:var(--suave)">—</span>'}</td>
-          <td><b>${App.esc(u.nombre)}</b></td>
-          <td>${App.esc(u.usuario)}</td>
-          <td>${u.genero === "femenino" ? "Femenino" : "Masculino"}</td>
-          <td><span class="etiqueta ${u.es_admin ? "neutra" : "exito"}">${u.es_admin ? "Administrador" : "Cliente"}</span></td>
-          <td>${App.esc(new Date(u.creado).toLocaleString("es-ES"))}</td>
-        </tr>`).join("");
-    }
-
+    // ---------------------------------------------------------------- Inicio
     (async () => {
       const s = await App.cargarSesion();
-      if (!App.requiere(s.usuario?.es_admin, s.usuario ? "/" : "/login")) return;
-      await Promise.all([cargarProductos(), cargarAccesos(), cargarUsuarios()]);
+      if (!App.requiere(s.usuario, "/login")) return;
+      $("nombre-usuario").textContent = s.usuario.nombre;
+      cambiarVista(vista);
+      abrirModulo(location.hash.slice(1) || "productos");
     })();
   </script>
 </body>
